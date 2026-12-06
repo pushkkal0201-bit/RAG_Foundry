@@ -1,4 +1,4 @@
-# serviette
+# RAGFoundry
 
 > **Looking for llm-app templates?** All templates, cookbooks and examples
 > are still available in full in the
