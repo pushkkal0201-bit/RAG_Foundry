@@ -21,10 +21,12 @@ def fingerprint(sources):
 
 def guard(query):
     # Cosine similarity alone often conflates numbers, negations and quoted names.
-    words = re.findall(r"\w+(?:[./:-]\w+)*", query.casefold())
+    words = re.findall(r"[+−-]?\w+(?:[./:-]\w+)*%?|[<>!=]=?", query)
     polarity = {"no", "not", "never", "without", "except", "exclude", "before", "after",
-                "less", "more", "above", "below", "cannot", "t"}
-    protected = [w for w in words if w in polarity or "_" in w or any(c.isdigit() for c in w)]
+                "less", "more", "above", "below", "cannot", "t", "enabled", "disabled",
+                "allow", "deny", "include", "excluding", "only", "unless"}
+    protected = [w for w in words if w.casefold() in polarity or w.isupper()
+                 or any(c.isdigit() or c in "_./:-<>!=" for c in w)]
     return tuple(protected), tuple(re.findall(r'"([^"]*)"', query))
 
 

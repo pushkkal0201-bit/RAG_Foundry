@@ -106,6 +106,7 @@ class KeywordHybridMixin:
         query_text: str | None,
         k: int,
         with_embeddings: bool,
+        *, version: tuple[int, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """Fuse the vector hits with the BM25 leg, when hybrid is enabled.
 
@@ -116,16 +117,17 @@ class KeywordHybridMixin:
 
         if not (self._hybrid and query_text):
             return vector_hits
-        keyword_hits = await self._keyword_hits(query_text, k, with_embeddings)
+        keyword_hits = await self._keyword_hits(query_text, k, with_embeddings, version=version)
         if not keyword_hits:
             return vector_hits
         weights = fusion_weights(query_text) if self._adaptive_fusion else None
         return rrf_merge([vector_hits, keyword_hits], k, weights=weights)
 
     async def _keyword_hits(
-        self, query_text: str, k: int, with_embeddings: bool
+        self, query_text: str, k: int, with_embeddings: bool, *,
+        version: tuple[int, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        count, marker = await self._hybrid_version()
+        count, marker = version if version is not None else await self._hybrid_version()
         if count > self._hybrid_max_chunks:
             if not self._warned_too_large:
                 self._warned_too_large = True
@@ -165,6 +167,10 @@ class KeywordHybridMixin:
             # A concurrent caller may have rebuilt while we waited for the lock.
             if not self._index_current(version, with_embeddings) or self._refresh_due():
                 hits = await self._hybrid_fetch_all(with_embeddings)
+                # A scan can race a commit or wait behind a newer rebuild.
+                # Never publish those rows under the earlier change marker.
+                if len(hits) > self._hybrid_max_chunks or await self._hybrid_version() != version:
+                    return Bm25Index([], with_embeddings)
                 # Tokenizing the whole corpus is CPU-bound; keep it off the loop.
                 if self._incremental:
                     self._bm25 = await asyncio.to_thread(
