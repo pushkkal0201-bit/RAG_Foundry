@@ -45,6 +45,10 @@ See the [configuration, measured trade-offs and API examples](docs/foundry-live.
 
 The [evidence cache](docs/foundry-cache.md) reuses verified quote selections across similar questions when the retrieved source snapshot matches. Retrieval still runs on every request. The cache defaults to off.
 
+## Retrieval monitor
+
+Set `server.observability: true` in the server configuration and restart. Open [the local dashboard](http://127.0.0.1:8989/observability) to see traffic, latency, HTTP errors, citation outcomes and cache usage. [Metric definitions and setup](docs/foundry-monitor.md).
+
 ## Retrieval evaluation
 
 Run `python -m benchmarks.foundry_eval -k 3` after installing the test dependency below. [Compare BM25, trigram vectors and two fusion policies](docs/foundry-evaluation.md) on 24 labelled questions or supply external rankings. Adaptive and equal weights tied on all three metrics at k=3.

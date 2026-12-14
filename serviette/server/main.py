@@ -41,6 +41,7 @@ from serviette.server.accessors.abstract import IndexBusyError, IndexNotReadyErr
 from serviette.server.decompose import decompose_query
 from serviette.server.embedder import AsyncEmbedder, build_embedder
 from serviette.server.llm import DEFAULT_SYSTEM_PROMPT, AsyncLLM, build_llm
+from serviette.server.observability import Monitor, ObserveRequests
 from serviette.server.ranking import interleave_merge, mmr_select
 from serviette.server.semantic_cache import EvidenceCache, make_key
 from serviette.server.reranker import AsyncReranker, build_reranker
@@ -290,6 +291,10 @@ def create_app(
 
     app = FastAPI(title=f"{title} server", lifespan=lifespan)
 
+    monitor = Monitor() if config.server.observability else None
+    if monitor is not None:
+        app.add_middleware(ObserveRequests, monitor=monitor)
+
     if config.server and config.server.cors_origins:
         # Off by default on purpose (see ServerConfig.cors_origins); an
         # explicit allowlist opts in third-party browser frontends.
@@ -434,6 +439,8 @@ def create_app(
                     quotes = [{"source": c.source, "quote": c.quote} for c in citations]
                     cache.store(key, json.dumps({"quotes": quotes}))
         answer = "\n".join(f"{c.quote} [{c.source}]" for c in citations)
+        if monitor is not None:
+            monitor.outcome(status)
         return EvidenceResponse(status=status, answer=answer, sources=sources, citations=citations)
 
     async def rag(req: RetrieveRequest) -> RagResponse:
@@ -752,6 +759,25 @@ def create_app(
         # "same origin" (embedded mode). No secrets here.
         return {"title": title, "api_url": ""}
 
+    if monitor is not None:
+        from pathlib import Path
+
+        page = Path(__file__).resolve().parents[1] / "frontend/static/observability.html"
+        dashboard = page.read_text(encoding="utf-8")
+
+        @app.get("/observability", response_class=HTMLResponse, include_in_schema=False)
+        async def observability_page():
+            return HTMLResponse(dashboard, headers={"Cache-Control": "no-store"})
+
+        @v1.get("/observability")
+        async def observability_snapshot():
+            from fastapi.responses import JSONResponse
+
+            report = monitor.snapshot()
+            report["cache"] = cache.stats() if cache is not None else None
+            report["backend"] = backend_type
+            return JSONResponse(report, headers={"Cache-Control": "no-store"})
+
     v1.get("/health")(health)
     v1.post("/retrieve", response_model=RetrieveResponse)(retrieve)
     v1.post("/rag", response_model=RagResponse)(rag)
@@ -788,7 +814,7 @@ class _DropPollingAccessLines(logging.Filter):
     matter (``/rag``, ``/retrieve``). uvicorn logs every request as
     ``'%s - "%s %s HTTP/%s" %d'`` with the path as the third argument."""
 
-    _POLLED = ("/api/v1/stats", "/health")
+    _POLLED = ("/api/v1/stats", "/api/v1/observability", "/health")
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args

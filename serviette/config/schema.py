@@ -721,6 +721,7 @@ class ServerConfig(BaseModel):
     # CORS). Disable for a pure-API deployment; the standalone
     # `serviette frontend` command covers split UI/API deployments.
     serve_frontend: bool = True
+    observability: bool = False
 
 
 class UpConfig(BaseModel):
