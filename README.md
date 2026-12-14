@@ -1,6 +1,56 @@
 # RAG_Foundry
 
-Inspect how a keyword search ranks passages, down to the score contributed by each term. RAG_Foundry extends [Pathway Serviette](https://github.com/pathwaycom/serviette) with an inverted BM25 index, a local retrieval inspector and a reproducible comparison with the original scorer.
+**Explainable retrieval infrastructure for document-grounded AI.**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
+[![Foundry CI](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/workflows/foundry-sparse.yml/badge.svg)](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/workflows/foundry-sparse.yml)
+
+RAG_Foundry extends [Pathway Serviette](https://github.com/pathwaycom/serviette) with explainable sparse retrieval, optional adaptive hybrid ranking, incremental indexing, evidence caching and reproducible evaluation.
+
+[Quickstart](#try-it-in-a-minute) · [Architecture](#architecture) · [Benchmarks](#performance) · [Testing](#verify-locally) · [Provenance](#full-rag-service-and-provenance)
+
+## Architecture
+
+```mermaid
+flowchart LR
+    D[Documents] --> I[Serviette indexer]
+    I --> V[Vector store]
+    I --> B[BM25 snapshot]
+    Q[Query] --> V
+    Q --> B
+    V --> F[Rank fusion]
+    B --> F
+    F --> E[Evidence selection]
+    E --> C[Verified excerpts]
+    E -. optional .-> K[Evidence cache]
+    K -. revalidated .-> E
+```
+
+Conceptual live retrieval flow; hybrid ranking and caching depend on configuration. The local inspector runs independently.
+
+## Performance
+
+Recorded warm keyword search on 10,000 synthetic chunks:
+
+| Query type | Speedup over scan |
+|---|---:|
+| Rare term | **600.47×** |
+| Mixed terms | **13.49×** |
+| Common terms | **7.85×** |
+
+Rare-term latency: approximately 8.03 ms → 0.013 ms. Index build time increased from about 314 ms to 862 ms and peak Python allocations from 23.73 to 29.65 MiB. These are keyword microbenchmarks, not end-to-end RAG latency. [Raw results](benchmarks/foundry_results.json) · [Methodology](docs/foundry-sparse.md)
+
+## Capabilities
+
+| Component | Purpose |
+|---|---|
+| Inverted BM25 | Fast keyword ranking and term-level explanations |
+| Hybrid retrieval | Combine sparse and dense rankings |
+| Incremental snapshots | Reuse unchanged term postings |
+| Evidence endpoint | Return verbatim source excerpts and offsets |
+| Optional cache | Reuse quote selections with source revalidation |
+| Evaluation and CI | Measure ranking quality and detect regressions |
 
 ## Try it in a minute
 
@@ -79,6 +129,24 @@ python -m benchmarks.foundry_sparse
 ```
 
 The [recorded results](benchmarks/foundry_results.json) cover synthetic keyword queries. Full server performance depends on the vector store, model and refresh schedule.
+
+## Independent evaluation
+
+Use a locally downloaded BEIR-format dataset such as SciFact:
+
+```bash
+python -m benchmarks.foundry_beir /path/to/scifact -k 10
+```
+
+The adapter reports BM25 recall, MRR, nDCG and input fingerprints. External dataset results have not yet been recorded. See [external validation and snapshot churn](docs/foundry-external-validation.md).
+
+## Limitations
+
+- Demo neural results are based on only 24 questions and 18 passages.
+- Verbatim evidence checks do not guarantee answer relevance or completeness.
+- Incremental snapshots still require fetching the current corpus rows.
+- Semantic caching is intended for trusted single-tenant use and is disabled by default.
+- Production-scale deployment and independent dense/hybrid evaluation remain open.
 
 ## Full RAG service and provenance
 
