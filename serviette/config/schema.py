@@ -601,6 +601,15 @@ class DocumentsConfig(BaseModel):
     max_listed_documents: int = Field(default=200, ge=1)
 
 
+class EvidenceCacheConfig(BaseModel):
+    """Opt-in reuse of quote selections across similar questions."""
+
+    model_config = ConfigDict(extra="forbid")
+    min_similarity: float = Field(default=0.985, ge=0.0, le=1.0)
+    ttl_seconds: float = Field(default=120, gt=0, le=86400)
+    max_entries: int = Field(default=128, ge=1, le=2048)
+
+
 class RagConfig(BaseModel):
     """Optional retrieval-quality strategies for ``/retrieve`` and ``/rag``.
 
@@ -614,6 +623,7 @@ class RagConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    evidence_cache: EvidenceCacheConfig | None = None
     adaptive: AdaptiveRagConfig | None = None
     decompose: DecomposeConfig | None = None
     mmr: MmrConfig | None = None

@@ -20,6 +20,7 @@ split deployments (UI host separate from the API host).
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
@@ -41,6 +42,7 @@ from serviette.server.decompose import decompose_query
 from serviette.server.embedder import AsyncEmbedder, build_embedder
 from serviette.server.llm import DEFAULT_SYSTEM_PROMPT, AsyncLLM, build_llm
 from serviette.server.ranking import interleave_merge, mmr_select
+from serviette.server.semantic_cache import EvidenceCache, make_key
 from serviette.server.reranker import AsyncReranker, build_reranker
 
 logger = logging.getLogger(__name__)
@@ -187,6 +189,7 @@ def create_app(
     # Retrieval-quality strategies (rag section) — validate at startup, not
     # on the first unlucky request.
     rag_cfg = config.rag
+    cache = EvidenceCache(rag_cfg.evidence_cache) if rag_cfg and rag_cfg.evidence_cache else None
     adaptive = rag_cfg.adaptive if rag_cfg else None
     decompose = rag_cfg.decompose if rag_cfg else None
     mmr = rag_cfg.mmr if rag_cfg else None
@@ -345,7 +348,8 @@ def create_app(
         return await decompose_query(llm, query, decompose.max_subqueries)
 
     async def _search(
-        query: str, k: int, queries: list[str] | None = None
+        query: str, k: int, queries: list[str] | None = None,
+        *, query_vector: list[float] | None = None,
     ) -> list[dict[str, Any]]:
         """Retrieval pipeline: (decompose) → fetch pool → (rerank) → (MMR) → top-k.
 
@@ -363,7 +367,10 @@ def create_app(
             queries = await _queries(query)
 
         async def fetch(q: str) -> list[dict[str, Any]]:
-            embedding = await embedder.embed(query_prefix + q)
+            embedding = (
+                query_vector if query_vector is not None and q == query
+                else await embedder.embed(query_prefix + q)
+            )
             return await accessor.retrieve_ex(
                 embedding, pool, query_text=q, with_embeddings=need_embeddings
             )
@@ -405,15 +412,27 @@ def create_app(
             raise HTTPException(status_code=501, detail="Evidence selection requires an LLM")
         if not req.query.strip():
             raise HTTPException(status_code=422, detail="Empty question")
-        hits = await _search(req.query, req.k)
+        # Decomposed queries can have several vectors. Bypass caching there.
+        vector = None
+        if cache is not None and decompose is None:
+            vector = await embedder.embed(query_prefix + req.query)
+        hits = await _search(req.query, req.k, query_vector=vector)
         sources = [RetrieveResult(**hit) for hit in hits]
         passages = [source.text[:4000] for source in sources]
         status, citations = "no_evidence", []
         if any(text.strip() for text in passages):
-            policy = getattr(config.llm, "system_prompt", None) or DEFAULT_SYSTEM_PROMPT
-            context = [f"Source {i}\n{text}" for i, text in enumerate(passages, 1)]
-            raw = await llm.complete(req.query, context, system_prompt=policy + evidence.PROMPT)
-            status, citations = evidence.verify(raw, passages)
+            key = make_key(req.query, vector, sources, req.k) if vector is not None else None
+            cached = cache.lookup(key) if cache is not None and key is not None else None
+            if cached is not None:
+                status, citations = evidence.verify(cached, passages)
+            if status != "matched":
+                policy = getattr(config.llm, "system_prompt", None) or DEFAULT_SYSTEM_PROMPT
+                context = [f"Source {i}\n{text}" for i, text in enumerate(passages, 1)]
+                raw = await llm.complete(req.query, context, system_prompt=policy + evidence.PROMPT)
+                status, citations = evidence.verify(raw, passages)
+                if status == "matched" and key is not None and cache is not None:
+                    quotes = [{"source": c.source, "quote": c.quote} for c in citations]
+                    cache.store(key, json.dumps({"quotes": quotes}))
         answer = "\n".join(f"{c.quote} [{c.source}]" for c in citations)
         return EvidenceResponse(status=status, answer=answer, sources=sources, citations=citations)
 
@@ -677,6 +696,8 @@ def create_app(
             data.update(tracker.observe(await accessor.stats()))
         except Exception:  # noqa: BLE001 - stats are advisory
             data["stats_available"] = False
+        if cache is not None:
+            data["evidence_cache"] = cache.stats()
         return data
 
     async def list_documents(

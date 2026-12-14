@@ -41,6 +41,10 @@ See the [configuration, measured trade-offs and API examples](docs/foundry-live.
 - [Benchmarks and design](docs/foundry-sparse.md) compare warm keyword searches, index build time and peak Python allocations. The new index trades higher build cost for faster repeated lookups.
 - [Regression tests](tests/test_foundry_sparse.py) check ranking parity, tie order, cache invalidation and term attribution.
 
+### Optional semantic cache
+
+The [evidence cache](docs/foundry-cache.md) reuses verified quote selections across similar questions when the retrieved source snapshot matches. Retrieval still runs on every request. The cache defaults to off.
+
 ## Retrieval evaluation
 
 Run `python -m benchmarks.foundry_eval -k 3` after installing the test dependency below. [Compare BM25, trigram vectors and two fusion policies](docs/foundry-evaluation.md) on 24 labelled questions or supply external rankings. Adaptive and equal weights tied on all three metrics at k=3.
