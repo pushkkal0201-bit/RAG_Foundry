@@ -18,26 +18,30 @@ RRF_K = 60
 
 
 def rrf_merge(
-    result_lists: list[list[dict[str, Any]]], limit: int
+    result_lists: list[list[dict[str, Any]]], limit: int, *, weights: list[float] | None = None
 ) -> list[dict[str, Any]]:
     """Fuse ranked result lists with reciprocal-rank fusion.
 
     Each list votes once per distinct ``text``, ranked in first-occurrence
     order after duplicates are removed. A text appearing in several lists
-    sums its 1/(RRF_K + rank) contributions, rewarding agreement between
+    sums its weight/(RRF_K + rank) contributions, rewarding agreement between
     searches. The fused RRF value replaces ``score`` — original scores are
     not comparable across lists.
     """
 
     fused: dict[str, dict[str, Any]] = {}
     scores: dict[str, float] = {}
-    for hits in result_lists:
+    if weights is None:
+        weights = [1.0] * len(result_lists)
+    if len(weights) != len(result_lists) or any(w <= 0 or not math.isfinite(w) for w in weights):
+        raise ValueError("Provide one positive finite weight per ranking")
+    for hits, weight in zip(result_lists, weights):
         unique: dict[str, dict[str, Any]] = {}
         for hit in hits:
             unique.setdefault(hit["text"], hit)
         for rank, hit in enumerate(unique.values()):
             key = hit["text"]
-            scores[key] = scores.get(key, 0.0) + 1.0 / (RRF_K + rank + 1)
+            scores[key] = scores.get(key, 0.0) + weight / (RRF_K + rank + 1)
             # Keep the first-seen dict (embedding included when present).
             fused.setdefault(key, hit)
     merged = [

@@ -20,6 +20,7 @@ split deployments (UI host separate from the API host).
 
 from __future__ import annotations
 
+import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
@@ -28,20 +29,23 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from serviette import APP_NAME
 from serviette.config.schema import (
     AdaptiveRagConfig,
     DocumentsConfig,
+    FrontendConfig,
     ServietteConfig,
 )
 from serviette.server import documents as docmode
+from serviette.server import evidence
 from serviette.server.accessors import AsyncVectorAccessor, build_accessor
 from serviette.server.accessors.abstract import IndexBusyError, IndexNotReadyError
 from serviette.server.decompose import decompose_query
 from serviette.server.embedder import AsyncEmbedder, build_embedder
 from serviette.server.llm import DEFAULT_SYSTEM_PROMPT, AsyncLLM, build_llm
+from serviette.server.observability import Monitor, ObserveRequests
 from serviette.server.ranking import interleave_merge, mmr_select
 from serviette.server.reranker import AsyncReranker, build_reranker
+from serviette.server.semantic_cache import EvidenceCache, make_key
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +96,18 @@ class RagResponse(BaseModel):
     # A system-computed remark on the answer's coverage, e.g. that only part
     # of a document was read or how many differences were found.
     notice: str | None = None
+
+
+class EvidenceRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=4096)
+    k: int = Field(default=5, ge=1, le=20)
+
+
+class EvidenceResponse(BaseModel):
+    status: str
+    answer: str
+    sources: list[RetrieveResult]
+    citations: list[evidence.Citation]
 
 
 class _IndexChangeTracker:
@@ -175,6 +191,7 @@ def create_app(
     # Retrieval-quality strategies (rag section) — validate at startup, not
     # on the first unlucky request.
     rag_cfg = config.rag
+    cache = EvidenceCache(rag_cfg.evidence_cache) if rag_cfg and rag_cfg.evidence_cache else None
     adaptive = rag_cfg.adaptive if rag_cfg else None
     decompose = rag_cfg.decompose if rag_cfg else None
     mmr = rag_cfg.mmr if rag_cfg else None
@@ -205,7 +222,7 @@ def create_app(
         else AdaptiveRagConfig().no_answer_string
     )
 
-    title = config.frontend.title if config.frontend else APP_NAME
+    title = config.frontend.title if config.frontend else FrontendConfig().title
     tracker = _IndexChangeTracker()
 
     @asynccontextmanager
@@ -275,6 +292,10 @@ def create_app(
 
     app = FastAPI(title=f"{title} server", lifespan=lifespan)
 
+    monitor = Monitor() if config.server.observability else None
+    if monitor is not None:
+        app.add_middleware(ObserveRequests, monitor=monitor)
+
     if config.server and config.server.cors_origins:
         # Off by default on purpose (see ServerConfig.cors_origins); an
         # explicit allowlist opts in third-party browser frontends.
@@ -333,7 +354,8 @@ def create_app(
         return await decompose_query(llm, query, decompose.max_subqueries)
 
     async def _search(
-        query: str, k: int, queries: list[str] | None = None
+        query: str, k: int, queries: list[str] | None = None,
+        *, query_vector: list[float] | None = None,
     ) -> list[dict[str, Any]]:
         """Retrieval pipeline: (decompose) → fetch pool → (rerank) → (MMR) → top-k.
 
@@ -351,7 +373,10 @@ def create_app(
             queries = await _queries(query)
 
         async def fetch(q: str) -> list[dict[str, Any]]:
-            embedding = await embedder.embed(query_prefix + q)
+            embedding = (
+                query_vector if query_vector is not None and q == query
+                else await embedder.embed(query_prefix + q)
+            )
             return await accessor.retrieve_ex(
                 embedding, pool, query_text=q, with_embeddings=need_embeddings
             )
@@ -386,6 +411,38 @@ def create_app(
     async def retrieve(req: RetrieveRequest) -> RetrieveResponse:
         hits = await _search(req.query, req.k)
         return RetrieveResponse(results=[RetrieveResult(**h) for h in hits])
+
+    async def evidence_answer(req: EvidenceRequest) -> EvidenceResponse:
+        """Return only verbatim quotes checked against the retrieved chunks."""
+        if llm is None:
+            raise HTTPException(status_code=501, detail="Evidence selection requires an LLM")
+        if not req.query.strip():
+            raise HTTPException(status_code=422, detail="Empty question")
+        # Decomposed queries can have several vectors. Bypass caching there.
+        vector = None
+        if cache is not None and decompose is None:
+            vector = await embedder.embed(query_prefix + req.query)
+        hits = await _search(req.query, req.k, query_vector=vector)
+        sources = [RetrieveResult(**hit) for hit in hits]
+        passages = [source.text[:4000] for source in sources]
+        status, citations = "no_evidence", []
+        if any(text.strip() for text in passages):
+            key = make_key(req.query, vector, sources, req.k) if vector is not None else None
+            cached = cache.lookup(key) if cache is not None and key is not None else None
+            if cached is not None:
+                status, citations = evidence.verify(cached, passages)
+            if status != "matched":
+                policy = getattr(config.llm, "system_prompt", None) or DEFAULT_SYSTEM_PROMPT
+                context = [f"Source {i}\n{text}" for i, text in enumerate(passages, 1)]
+                raw = await llm.complete(req.query, context, system_prompt=policy + evidence.PROMPT)
+                status, citations = evidence.verify(raw, passages)
+                if status == "matched" and key is not None and cache is not None:
+                    quotes = [{"source": c.source, "quote": c.quote} for c in citations]
+                    cache.store(key, json.dumps({"quotes": quotes}))
+        answer = "\n".join(f"{c.quote} [{c.source}]" for c in citations)
+        if monitor is not None:
+            monitor.outcome(status)
+        return EvidenceResponse(status=status, answer=answer, sources=sources, citations=citations)
 
     async def rag(req: RetrieveRequest) -> RagResponse:
         if llm is None:
@@ -647,6 +704,8 @@ def create_app(
             data.update(tracker.observe(await accessor.stats()))
         except Exception:  # noqa: BLE001 - stats are advisory
             data["stats_available"] = False
+        if cache is not None:
+            data["evidence_cache"] = cache.stats()
         return data
 
     async def list_documents(
@@ -701,9 +760,29 @@ def create_app(
         # "same origin" (embedded mode). No secrets here.
         return {"title": title, "api_url": ""}
 
+    if monitor is not None:
+        from pathlib import Path
+
+        page = Path(__file__).resolve().parents[1] / "frontend/static/observability.html"
+        dashboard = page.read_text(encoding="utf-8")
+
+        @app.get("/observability", response_class=HTMLResponse, include_in_schema=False)
+        async def observability_page():
+            return HTMLResponse(dashboard, headers={"Cache-Control": "no-store"})
+
+        @v1.get("/observability")
+        async def observability_snapshot():
+            from fastapi.responses import JSONResponse
+
+            report = monitor.snapshot()
+            report["cache"] = cache.stats() if cache is not None else None
+            report["backend"] = backend_type
+            return JSONResponse(report, headers={"Cache-Control": "no-store"})
+
     v1.get("/health")(health)
     v1.post("/retrieve", response_model=RetrieveResponse)(retrieve)
     v1.post("/rag", response_model=RagResponse)(rag)
+    v1.post("/rag/evidence", response_model=EvidenceResponse)(evidence_answer)
     v1.get("/stats")(stats)
     v1.get("/documents", response_model=DocumentsResponse)(list_documents)
     v1.get("/config")(ui_config)
@@ -736,7 +815,7 @@ class _DropPollingAccessLines(logging.Filter):
     matter (``/rag``, ``/retrieve``). uvicorn logs every request as
     ``'%s - "%s %s HTTP/%s" %d'`` with the path as the third argument."""
 
-    _POLLED = ("/api/v1/stats", "/health")
+    _POLLED = ("/api/v1/stats", "/api/v1/observability", "/health")
 
     def filter(self, record: logging.LogRecord) -> bool:
         args = record.args

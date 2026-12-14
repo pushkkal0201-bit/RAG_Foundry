@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Retrieval monitor · RAG_Foundry</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101619;color:#edfaf5;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1110px;margin:auto;padding:28px 5%}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:20px;border-bottom:1px solid #344044}b{letter-spacing:-.4px}
+i{display:inline-block;width:14px;height:14px;background:#70e6bc;transform:skew(-20deg);margin-right:10px}
+small,footer,p,th,dt{color:#aac0c3;font-weight:400}small,footer{font:12px/1.6 monospace}
+button{background:#223033;border:1px solid #425356;color:inherit;padding:8px 15px;border-radius:8px;cursor:pointer}
+button:hover{border-color:#70e6bc}h1{font-size:clamp(26px,4vw,38px);letter-spacing:-1.4px;margin:30px 0 0}
+h2{font-size:16px;margin:0}p{margin:5px 0 20px;font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+section{background:#192225;border:1px solid #304044;border-radius:13px;padding:20px;min-width:0}
+.wide{grid-column:1/-1}strong{font-size:32px;font-weight:540;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+#bars{height:115px;display:flex;align-items:end;gap:5px;margin:12px 0 5px;background:repeating-linear-gradient(#314044 0 1px,transparent 1px 33.33%)}
+#bars span{flex:1;background:#70e6bc;border-radius:3px 3px 0 0;min-height:2px}
+#bars span:last-child{background:#93afff}table{border-collapse:collapse;width:100%;white-space:nowrap}
+td,th{text-align:right;padding:12px 6px;font-size:14px;font-variant-numeric:tabular-nums;border-bottom:1px solid #304044}
+td:first-child,th:first-child{text-align:left}dl{display:grid;grid-template-columns:1fr auto;margin-bottom:0;gap:9px}dd{margin:0}
+footer{margin-top:20px}.green{color:#70e6bc}.warn{color:#ffbc83}
+@media(max-width:650px){.grid{grid-template-columns:1fr}section{padding:14px}#bars{gap:2px}td,th{font-size:12px;padding:10px 3px}}
+</style></head><body><main>
+<header><b><i></i>RAG_Foundry</b><div class="row"><small id="state" role="status">Connecting…</small><button id="toggle">Pause</button></div></header>
+<h1>Retrieval monitor</h1><p id="meta">Current worker · Refreshes every 5 seconds</p>
+<div class="grid">
+<section class="wide"><div class="row"><h2>Request volume</h2><small id="peak"></small></div>
+<strong id="total">—</strong> <small>since startup</small>
+<div id="bars" role="img" aria-label="Requests per 10 seconds"></div>
+<div class="row"><small>5 min ago</small><small>10-second intervals</small><small>Now</small></div></section>
+<section class="wide"><h2>Endpoint performance</h2>
+<div style="overflow:auto"><table><thead><tr><th>Route</th><th>Requests</th><th>4xx</th><th>5xx</th><th>p50 ms</th><th>p95 ms</th></tr></thead><tbody id="routes"></tbody></table></div>
+<small>Latency uses the latest 512 requests per route, including errors.</small></section>
+<section><h2>Citation checks</h2><strong class="green" id="matched">—</strong> <small>matched</small><dl id="outcomes"></dl></section>
+<section><h2>Evidence cache</h2><strong id="rate">—</strong> <small id="label"></small><dl id="cache"></dl></section>
+</div><footer><span>Aggregate metrics · One worker</span><a class="green" href="api/v1/observability">View JSON ↗</a></footer>
+</main><script>
+const el=id=>document.getElementById(id);
+function node(tag,value){const n=document.createElement(tag);n.textContent=value??'—';return n}
+function pairs(id,items){
+ el(id).replaceChildren(...Object.entries(items).flatMap(([k,v])=>[node('dt',k),node('dd',v)]))
+}
+const percent=(n,d)=>d?(100*n/d).toFixed(1)+'%':'—';
+function render(data){
+ const {routes,requests_per_10s:bins,evidence:e,cache:c}=data;
+ el('meta').textContent=data.backend+' · Worker uptime '+Math.floor(data.uptime_seconds/60)+' min · 5 s refresh';
+ el('total').textContent=Object.values(routes).reduce((s,r)=>s+r.requests,0);
+ const peak=Math.max(...bins);
+ el('peak').textContent=peak?'Peak '+peak+' / 10 s':'Waiting for traffic';
+ el('bars').replaceChildren(...bins.map((value,i)=>{
+  const bar=node('span','');bar.style.height=100*value/(peak||1)+'%';
+  bar.title=value+' requests · '+(29-i)*10+' s ago';if(!value)bar.style.opacity=.25;return bar
+ }));
+ el('routes').replaceChildren(...Object.entries(routes).map(([name,r])=>{
+  const tr=node('tr','');
+  for(const v of [name,r.requests,r.client_errors,r.server_errors,r.p50_ms,r.p95_ms])tr.append(node('td',v));
+  return tr
+ }));
+ el('matched').textContent=percent(e.matched||0,Object.values(e).reduce((a,b)=>a+b,0));
+ pairs('outcomes',{'Matched':e.matched||0,'No evidence':e.no_evidence||0,'Unverified':e.unverified||0,'Invalid output':e.invalid_output||0});
+ el('rate').textContent=c?percent(c.exact+c.semantic,c.exact+c.semantic+c.misses):'Disabled';
+ el('label').textContent=c?'hit rate':'';
+ pairs('cache',c?{'Exact hits':c.exact,'Semantic hits':c.semantic,'Misses':c.misses,'Entries':c.entries,'Evicted / expired':c.evictions+' / '+c.expired}:{});
+}
+let timer,controller,paused=false;
+async function refresh(){
+ const req=new AbortController();controller=req;
+ const timeout=setTimeout(()=>req.abort(),8000);
+ try{
+  const res=await fetch('api/v1/observability',{signal:req.signal,cache:'no-store'});
+  if(!res.ok)throw Error();
+  const data=await res.json();if(controller!==req||paused)return;
+  render(data);el('state').textContent='Live · '+new Date().toLocaleTimeString();el('state').className='green';
+ }catch{
+  if(!paused&&controller===req){el('state').textContent='Data unavailable · Retrying';el('state').className='warn'}
+ }finally{
+  clearTimeout(timeout);if(!paused&&controller===req)timer=setTimeout(refresh,5000)
+ }
+}
+el('toggle').onclick=()=>{
+ paused=!paused;clearTimeout(timer);controller?.abort();
+ el('toggle').textContent=paused?'Resume':'Pause';el('state').textContent=paused?'Paused':'Connecting…';
+ if(!paused)refresh()
+};
+refresh();
+</script></body></html>

@@ -27,14 +27,26 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from typing import Any
 
 from serviette.server.accessors.abstract import document_key
 from serviette.server.bm25 import Bm25Index
+from serviette.server.incremental import IncrementalIndex
 from serviette.server.ranking import rrf_merge
 
 logger = logging.getLogger(__name__)
+
+
+def fusion_weights(query: str) -> list[float]:
+    """Vector and lexical weights for weighted reciprocal rank fusion."""
+    words = re.findall(r"\w+", query)
+    if any(any(c.isdigit() for c in word) or "_" in word for word in words):
+        return [1.0, 1.5]
+    if len(words) >= 7:
+        return [1.25, 1.0]
+    return [1.0, 1.0]
 
 
 class KeywordHybridMixin:
@@ -54,7 +66,9 @@ class KeywordHybridMixin:
         self._hybrid = getattr(config, "hybrid", False)
         self._hybrid_max_chunks = getattr(config, "hybrid_max_chunks", 5_000_000)
         self._hybrid_refresh_seconds = getattr(config, "hybrid_refresh_seconds", 30.0)
-        self._bm25: Bm25Index | None = None
+        self._incremental = getattr(config, "hybrid_incremental", False)
+        self._adaptive_fusion = getattr(config, "hybrid_adaptive", False)
+        self._bm25: Bm25Index | IncrementalIndex | None = None
         # The backend version (see ``_hybrid_version``) the current index was
         # built for — compared against the fresh one to decide on a rebuild.
         # Kept separate from ``Bm25Index.doc_count`` (the exact scanned size)
@@ -105,7 +119,8 @@ class KeywordHybridMixin:
         keyword_hits = await self._keyword_hits(query_text, k, with_embeddings)
         if not keyword_hits:
             return vector_hits
-        return rrf_merge([vector_hits, keyword_hits], k)
+        weights = fusion_weights(query_text) if self._adaptive_fusion else None
+        return rrf_merge([vector_hits, keyword_hits], k, weights=weights)
 
     async def _keyword_hits(
         self, query_text: str, k: int, with_embeddings: bool
@@ -145,13 +160,18 @@ class KeywordHybridMixin:
         ttl = self._hybrid_refresh_seconds
         return ttl is not None and time.monotonic() - self._bm25_built_at >= ttl
 
-    async def _rebuild(self, version: tuple[int, Any], with_embeddings: bool) -> Bm25Index:
+    async def _rebuild(self, version: tuple[int, Any], with_embeddings: bool) -> Bm25Index | IncrementalIndex:
         async with self._bm25_lock:
             # A concurrent caller may have rebuilt while we waited for the lock.
             if not self._index_current(version, with_embeddings) or self._refresh_due():
                 hits = await self._hybrid_fetch_all(with_embeddings)
                 # Tokenizing the whole corpus is CPU-bound; keep it off the loop.
-                self._bm25 = await asyncio.to_thread(Bm25Index, hits, with_embeddings)
+                if self._incremental:
+                    self._bm25 = await asyncio.to_thread(
+                        IncrementalIndex, hits, with_embeddings, self._bm25
+                    )
+                else:
+                    self._bm25 = await asyncio.to_thread(Bm25Index, hits, with_embeddings)
                 self._bm25_built_for = version
                 self._bm25_built_at = time.monotonic()
             assert self._bm25 is not None

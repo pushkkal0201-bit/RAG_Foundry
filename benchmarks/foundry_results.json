@@ -1,0 +1,58 @@
+{
+  "python": "3.12.16",
+  "machine": "x86_64",
+  "runs": [
+    {
+      "chunks": 1000,
+      "scan": {
+        "build_ms": 21.96,
+        "peak_MiB": 2.4
+      },
+      "inverted": {
+        "build_ms": 62.61,
+        "peak_MiB": 3.04
+      },
+      "rare": {
+        "scan_ms": 0.497273,
+        "inverted_ms": 0.004854,
+        "speedup": 102.44
+      },
+      "mixed": {
+        "scan_ms": 0.772959,
+        "inverted_ms": 0.064626,
+        "speedup": 11.96
+      },
+      "common": {
+        "scan_ms": 1.217694,
+        "inverted_ms": 0.223492,
+        "speedup": 5.45
+      }
+    },
+    {
+      "chunks": 10000,
+      "scan": {
+        "build_ms": 314.48,
+        "peak_MiB": 23.73
+      },
+      "inverted": {
+        "build_ms": 861.86,
+        "peak_MiB": 29.65
+      },
+      "rare": {
+        "scan_ms": 8.02523,
+        "inverted_ms": 0.013365,
+        "speedup": 600.47
+      },
+      "mixed": {
+        "scan_ms": 13.130554,
+        "inverted_ms": 0.973289,
+        "speedup": 13.49
+      },
+      "common": {
+        "scan_ms": 23.002377,
+        "inverted_ms": 2.931102,
+        "speedup": 7.85
+      }
+    }
+  ]
+}

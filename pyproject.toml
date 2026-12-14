@@ -41,6 +41,8 @@ dependencies = [
     # Heavy document parsers (docling, unstructured) are opt-in via the
     # serviette extras below.
     "pathway[xpack-llm]>=0.32.1",
+    # Pathway 0.33.1 imports the legacy SDK LoggingHandler at startup.
+    "opentelemetry-sdk>=1.35,<1.40",
     "fastapi>=0.110",
     "uvicorn>=0.27",
     "httpx>=0.27",
@@ -144,6 +146,7 @@ dev = [
 ]
 
 [project.scripts]
+rag-foundry = "serviette.foundry:main"
 serviette = "serviette.cli:main"
 
 [project.urls]

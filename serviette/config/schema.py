@@ -27,8 +27,6 @@ from pydantic import (
     model_validator,
 )
 
-from serviette import APP_NAME
-
 # ---------------------------------------------------------------------------
 # Sources
 # ---------------------------------------------------------------------------
@@ -222,6 +220,8 @@ class _HybridCapableConfig(BaseModel):
     """
 
     hybrid: bool = False
+    hybrid_incremental: bool = False
+    hybrid_adaptive: bool = False
     hybrid_max_chunks: int = Field(default=5_000_000, ge=1)
     # Upper bound on how stale the in-process BM25 index may get. The index
     # is rebuilt at once when the backend reports a change (row count; on
@@ -600,6 +600,15 @@ class DocumentsConfig(BaseModel):
     max_listed_documents: int = Field(default=200, ge=1)
 
 
+class EvidenceCacheConfig(BaseModel):
+    """Opt-in reuse of quote selections across similar questions."""
+
+    model_config = ConfigDict(extra="forbid")
+    min_similarity: float = Field(default=0.985, ge=0.0, le=1.0)
+    ttl_seconds: float = Field(default=120, gt=0, le=86400)
+    max_entries: int = Field(default=128, ge=1, le=2048)
+
+
 class RagConfig(BaseModel):
     """Optional retrieval-quality strategies for ``/retrieve`` and ``/rag``.
 
@@ -613,6 +622,7 @@ class RagConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    evidence_cache: EvidenceCacheConfig | None = None
     adaptive: AdaptiveRagConfig | None = None
     decompose: DecomposeConfig | None = None
     mmr: MmrConfig | None = None
@@ -710,6 +720,7 @@ class ServerConfig(BaseModel):
     # CORS). Disable for a pure-API deployment; the standalone
     # `serviette frontend` command covers split UI/API deployments.
     serve_frontend: bool = True
+    observability: bool = False
 
 
 class UpConfig(BaseModel):
@@ -740,7 +751,7 @@ class FrontendConfig(BaseModel):
     port: int = 3000
     # Base URL of the serviette server API this frontend talks to.
     api_url: str = "http://localhost:8989"
-    title: str = APP_NAME
+    title: str = "RAG_Foundry"
 
 
 # ---------------------------------------------------------------------------

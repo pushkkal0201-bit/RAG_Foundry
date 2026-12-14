@@ -293,7 +293,8 @@ def test_serves_embedded_chat_page(store_path, mock_server_embedder):
     assert "text/html" in resp.headers["content-type"]
     assert "__APP_TITLE__" not in resp.text
     # Empty api_url means "same origin" for the page.
-    assert cfg == {"title": "serviette", "api_url": ""}
+    assert "RAG_Foundry" in resp.text
+    assert cfg == {"title": "RAG_Foundry", "api_url": ""}
 
 
 def test_stats_endpoint(store_path, mock_server_embedder):

@@ -10,8 +10,10 @@ tool (native sparse-vector hybrid is planned).
 
 from __future__ import annotations
 
+import heapq
 import math
 import re
+from collections import Counter
 from typing import Any
 
 _TOKEN_RE = re.compile(r"\w+")
@@ -37,41 +39,58 @@ class Bm25Index:
         self.has_embeddings = has_embeddings
         self.doc_count = len(hits)
         self._hits = hits
-        self._doc_terms: list[dict[str, int]] = []
-        doc_freq: dict[str, int] = {}
-        total_len = 0
-        for hit in hits:
-            terms: dict[str, int] = {}
-            for token in _tokenize(hit["text"]):
-                terms[token] = terms.get(token, 0) + 1
-            self._doc_terms.append(terms)
-            total_len += sum(terms.values())
-            for token in terms:
-                doc_freq[token] = doc_freq.get(token, 0) + 1
-        self._avg_len = (total_len / self.doc_count) if self.doc_count else 0.0
+        # Build in two passes over the postings. Preserve the original arithmetic
+        # order so both float scores and equal-score ordering remain stable.
+        raw: dict[str, list[tuple[int, int]]] = {}
+        lengths = []
+        for row, hit in enumerate(hits):
+            tokens = _tokenize(hit["text"])
+            lengths.append(len(tokens))
+            for token, frequency in Counter(tokens).items():
+                raw.setdefault(token, []).append((row, frequency))
+
         n = self.doc_count
-        self._idf = {
-            token: math.log(1.0 + (n - df + 0.5) / (df + 0.5))
-            for token, df in doc_freq.items()
-        }
+        average = sum(lengths) / n if n else 0.0
+        self._postings: dict[str, list[tuple[int, float]]] = {}
+        while raw:
+            token, entries = raw.popitem()
+            df = len(entries)
+            idf = math.log(1.0 + (n - df + 0.5) / (df + 0.5))
+            weighted = []
+            for row, frequency in entries:
+                # Nonempty postings imply a positive average document length.
+                denom = frequency + self._K1 * (
+                    1 - self._B + self._B * lengths[row] / average
+                )
+                weighted.append((row, idf * frequency * (self._K1 + 1) / denom))
+            self._postings[token] = weighted
 
     def search(self, query: str, k: int) -> list[dict[str, Any]]:
-        query_tokens = [t for t in _tokenize(query) if t in self._idf]
-        if not query_tokens or not self.doc_count:
+        """Visit only matching postings. Break ties by original corpus order."""
+        return [{**self._hits[i], "score": score} for i, score in self._rank(query, k)]
+
+    def _rank(self, query: str, k: int) -> list[tuple[int, float]]:
+        if k <= 0:
             return []
-        scored: list[tuple[float, int]] = []
-        for i, terms in enumerate(self._doc_terms):
-            doc_len = sum(terms.values())
-            score = 0.0
-            for token in query_tokens:
-                tf = terms.get(token)
-                if not tf:
-                    continue
-                denom = tf + self._K1 * (
-                    1 - self._B + self._B * doc_len / (self._avg_len or 1.0)
-                )
-                score += self._idf[token] * tf * (self._K1 + 1) / denom
-            if score > 0.0:
-                scored.append((score, i))
-        scored.sort(key=lambda pair: -pair[0])
-        return [{**self._hits[i], "score": score} for score, i in scored[:k]]
+        scores: dict[int, float] = {}
+        for token in _tokenize(query):
+            for row, weight in self._postings.get(token, ()):
+                scores[row] = scores.get(row, 0.0) + weight
+
+        rows = heapq.nsmallest(k, scores, key=lambda row: (-scores[row], row))
+        return [(row, scores[row]) for row in rows]
+
+    def explain(self, query: str, k: int) -> list[dict[str, Any]]:
+        """Return per-token BM25 contributions for the winning rows only."""
+        ranked = self._rank(query, k)
+        if not ranked:
+            return []
+        evidence: dict[int, dict[str, float]] = {i: {} for i, _ in ranked}
+        for token, count in Counter(_tokenize(query)).items():
+            for row, weight in self._postings.get(token, ()):
+                if row in evidence:
+                    evidence[row][token] = weight * count
+        return [
+            {**self._hits[i], "score": score, "terms": evidence[i]}
+            for i, score in ranked
+        ]

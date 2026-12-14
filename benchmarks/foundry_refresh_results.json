@@ -1,0 +1,6 @@
+{
+  "rebuild_median_ms": 257.9927,
+  "refresh_median_ms": 59.4573,
+  "static_query_median_ms": 0.3079,
+  "dynamic_query_median_ms": 0.7803
+}
