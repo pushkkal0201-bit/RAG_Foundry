@@ -64,10 +64,12 @@ class DuckDbAccessor(KeywordHybridMixin, AsyncVectorAccessor):
         query_text: str | None = None,
         with_embeddings: bool = False,
     ) -> list[dict[str, Any]]:
-        vector_hits = await asyncio.to_thread(
-            self._query, embedding, k, with_embeddings=with_embeddings
+        # Bind the keyword cache lookup to the vector read. An indexer may
+        # commit immediately after the read-only connection releases its lock.
+        vector_hits, version = await asyncio.to_thread(
+            self._query_snapshot, embedding, k, with_embeddings, bool(self._hybrid and query_text)
         )
-        return await self._fuse(vector_hits, query_text, k, with_embeddings)
+        return await self._fuse(vector_hits, query_text, k, with_embeddings, version=version)
 
     # -- hybrid hooks (KeywordHybridMixin) ------------------------------------
 
@@ -144,6 +146,9 @@ class DuckDbAccessor(KeywordHybridMixin, AsyncVectorAccessor):
     def _query(
         self, embedding: list[float], k: int, *, with_embeddings: bool = False
     ) -> list[dict[str, Any]]:
+        return self._query_snapshot(embedding, k, with_embeddings, False)[0]
+
+    def _query_snapshot(self, embedding, k, with_embeddings, need_version):
         embedding_col = ", embedding" if with_embeddings else ""
         with self._connection() as conn:
             rows = conn.execute(
@@ -155,6 +160,7 @@ class DuckDbAccessor(KeywordHybridMixin, AsyncVectorAccessor):
                 f"ORDER BY score DESC NULLS LAST LIMIT ?",
                 [list(map(float, embedding)), k],
             ).fetchall()
+            version = self._read_version(conn) if need_version else None
         results: list[dict[str, Any]] = []
         for text, metadata, score, *rest in rows:
             if isinstance(metadata, str):
@@ -167,7 +173,7 @@ class DuckDbAccessor(KeywordHybridMixin, AsyncVectorAccessor):
             if with_embeddings:
                 hit["embedding"] = [float(x) for x in rest[0]]
             results.append(hit)
-        return results
+        return results, version
 
     def _count_rows(self) -> int:
         with self._connection() as conn:
@@ -182,11 +188,14 @@ class DuckDbAccessor(KeywordHybridMixin, AsyncVectorAccessor):
         count move this where the count alone would not."""
 
         with self._connection() as conn:
-            count, newest = conn.execute(
-                f"SELECT count(*),"
-                f"  max(TRY_CAST(json_extract(metadata, '$.seen_at') AS BIGINT)) "
-                f'FROM "{self._table}" WHERE embedding IS NOT NULL'
-            ).fetchone()
+            return self._read_version(conn)
+
+    def _read_version(self, conn) -> tuple[int, Any]:
+        count, newest = conn.execute(
+            f"SELECT count(*),"
+            f"  max(TRY_CAST(json_extract(metadata, '$.seen_at') AS BIGINT)) "
+            f'FROM "{self._table}" WHERE embedding IS NOT NULL'
+        ).fetchone()
         return int(count), newest
 
     def _fetch_all_rows(self, with_embeddings: bool) -> list[dict[str, Any]]:

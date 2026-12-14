@@ -49,6 +49,18 @@ class CacheTests(unittest.TestCase):
         self.assertIsNone(key("q", (0, 0)))
         self.assertIsNone(key("q", (float("nan"), 0)))
 
+    def test_identical_vectors_with_different_constraints(self):
+        for left, right in [
+            ("limit -5", "limit 5"), ("limit 5%", "limit 5"),
+            ("limit <5", "limit >5"), ("ID_A", "id_a"), ("SKU-RED", "SKU-BLUE"),
+            ("region EU", "region US"), ("access enabled", "access disabled"),
+            ("allow access", "deny access"), ("eligible", "not eligible"),
+        ]:
+            with self.subTest(left=left, right=right):
+                cache = EvidenceCache(EvidenceCacheConfig())
+                cache.store(key(left), "A")
+                self.assertIsNone(cache.lookup(key(right)))
+
     def test_order_and_metadata(self):
         a = SimpleNamespace(text="a", metadata={"page": 1})
         b = SimpleNamespace(text="b", metadata={})
@@ -99,4 +111,19 @@ class CacheIntegration(unittest.IsolatedAsyncioTestCase):
         self.model.complete.side_effect = [quote("fake"), "bad", quote("49")]
         for status in ("unverified", "invalid_output", "matched", "matched"):
             self.assertEqual((await self.ask())["status"], status)
+        self.assertEqual(self.model.complete.await_count, 3)
+
+    async def test_corrupt_hit_is_verified(self):
+        from unittest.mock import patch
+
+        with patch.object(EvidenceCache, "lookup", return_value=quote("invented")):
+            response = await self.ask()
+        self.assertEqual(response["status"], "matched")
+        self.assertEqual(response["answer"], "49 [1]")
+        self.model.complete.assert_awaited_once()
+
+    async def test_unsupported_and_ambiguous_abstentions_are_not_cached(self):
+        self.model.complete.return_value = '{"quotes":[]}'
+        for question in ("Who founded the company?", "Which one?", "Which one?"):
+            self.assertEqual((await self.ask(question))["status"], "no_evidence")
         self.assertEqual(self.model.complete.await_count, 3)

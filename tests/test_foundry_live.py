@@ -64,7 +64,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         db = KeywordHybridMixin()
         db._init_hybrid(SimpleNamespace(hybrid=True, hybrid_incremental=True,
                                          hybrid_adaptive=True, hybrid_refresh_seconds=None))
-        db._hybrid_version = AsyncMock(side_effect=[(2, 1), (2, 2)])
+        db._hybrid_version = AsyncMock(side_effect=[(2, 1), (2, 1), (2, 2), (2, 2)])
         db._hybrid_fetch_all = AsyncMock(side_effect=[
             [{"text": "ID42"}, {"text": "keep"}],
             [{"text": "ID51"}, {"text": "keep"}],
@@ -73,6 +73,16 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await db._fuse(vector, "ID42", 1, False))[0]["text"], "ID42")
         self.assertEqual(await db._fuse(vector, "ID42", 1, False), vector)
         self.assertEqual(db._bm25.tokenized, 1)
+
+    async def test_commit_during_scan_does_not_publish_stale_snapshot(self):
+        db = KeywordHybridMixin()
+        db._init_hybrid(SimpleNamespace(hybrid=True, hybrid_incremental=True))
+        db._hybrid_version = AsyncMock(side_effect=[(1, 1), (1, 2), (1, 2), (1, 2)])
+        db._hybrid_fetch_all = AsyncMock(side_effect=[[{"text": "old"}], [{"text": "new"}]])
+        self.assertEqual(await db._keyword_hits("old", 1, False), [])
+        self.assertIsNone(db._bm25)
+        hits = await db._keyword_hits("new", 1, False)
+        self.assertEqual(hits[0]["text"], "new")
 
     async def test_evidence_route(self):
         config = ServietteConfig(vector_db={"type": "duckdb", "path": "stub"}, embedder={},

@@ -1,0 +1,6 @@
+numpy==2.5.5
+onnxruntime==1.32.0
+tokenizers==0.23.3
+pydantic>=2,<3
+pyyaml>=6,<7
+typing_extensions>=4.12

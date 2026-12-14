@@ -74,6 +74,16 @@ class MemoryBackend(KeywordHybridMixin):
 
 
 class HybridTest(unittest.IsolatedAsyncioTestCase):
+    async def test_vector_version_prevents_cross_revision_fusion(self):
+        db = MemoryBackend()
+        old_vector = [{"text": "alpha"}]
+        old_version = await db._hybrid_version()
+        db.text = "beta"
+        hits = await db._fuse(old_vector, "beta", 2, False, version=old_version)
+        self.assertEqual(hits, old_vector)
+        self.assertIsNone(db._bm25)
+        self.assertEqual((await db._fuse([], "beta", 2, False))[0]["text"], "beta")
+
     async def test_cache_and_edit(self):
         db = MemoryBackend()
         self.assertEqual((await db._fuse([], "alpha", 1, False))[0]["text"], "alpha")
