@@ -26,6 +26,14 @@ python -m serviette.foundry "refund deadline" --corpus ./documents -k 5
 
 The command splits files on blank lines, indexes them in memory and prints the top passages. Each invocation rebuilds the index. After a package install the same command is available as `rag-foundry`.
 
+## Live retrieval and citations
+
+- Enable `hybrid_incremental` for copy-on-write keyword updates on changing corpora.
+- Enable `hybrid_adaptive` to vary the balance between keyword and vector ranks by query.
+- Use `POST /api/v1/rag/evidence` to return only excerpts matched verbatim against retrieved text, with source numbers and character offsets.
+
+See the [configuration, measured trade-offs and API examples](docs/foundry-live.md). Both retrieval flags default to off. The existing chat route remains available.
+
 ## Where the changes live
 
 - [Index and score explanations](serviette/server/bm25.py) store term contributions by matching row. The existing [hybrid search](serviette/server/hybrid.py) uses the index when its keyword leg is enabled. Only the inspector requests explanations.

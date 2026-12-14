@@ -28,13 +28,13 @@ from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
-from serviette import APP_NAME
 from serviette.config.schema import (
     AdaptiveRagConfig,
+    FrontendConfig,
     DocumentsConfig,
     ServietteConfig,
 )
-from serviette.server import documents as docmode
+from serviette.server import documents as docmode, evidence
 from serviette.server.accessors import AsyncVectorAccessor, build_accessor
 from serviette.server.accessors.abstract import IndexBusyError, IndexNotReadyError
 from serviette.server.decompose import decompose_query
@@ -92,6 +92,18 @@ class RagResponse(BaseModel):
     # A system-computed remark on the answer's coverage, e.g. that only part
     # of a document was read or how many differences were found.
     notice: str | None = None
+
+
+class EvidenceRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=4096)
+    k: int = Field(default=5, ge=1, le=20)
+
+
+class EvidenceResponse(BaseModel):
+    status: str
+    answer: str
+    sources: list[RetrieveResult]
+    citations: list[evidence.Citation]
 
 
 class _IndexChangeTracker:
@@ -205,7 +217,7 @@ def create_app(
         else AdaptiveRagConfig().no_answer_string
     )
 
-    title = config.frontend.title if config.frontend else APP_NAME
+    title = config.frontend.title if config.frontend else FrontendConfig().title
     tracker = _IndexChangeTracker()
 
     @asynccontextmanager
@@ -386,6 +398,24 @@ def create_app(
     async def retrieve(req: RetrieveRequest) -> RetrieveResponse:
         hits = await _search(req.query, req.k)
         return RetrieveResponse(results=[RetrieveResult(**h) for h in hits])
+
+    async def evidence_answer(req: EvidenceRequest) -> EvidenceResponse:
+        """Return only verbatim quotes checked against the retrieved chunks."""
+        if llm is None:
+            raise HTTPException(status_code=501, detail="Evidence selection requires an LLM")
+        if not req.query.strip():
+            raise HTTPException(status_code=422, detail="Empty question")
+        hits = await _search(req.query, req.k)
+        sources = [RetrieveResult(**hit) for hit in hits]
+        passages = [source.text[:4000] for source in sources]
+        status, citations = "no_evidence", []
+        if any(text.strip() for text in passages):
+            policy = getattr(config.llm, "system_prompt", None) or DEFAULT_SYSTEM_PROMPT
+            context = [f"Source {i}\n{text}" for i, text in enumerate(passages, 1)]
+            raw = await llm.complete(req.query, context, system_prompt=policy + evidence.PROMPT)
+            status, citations = evidence.verify(raw, passages)
+        answer = "\n".join(f"{c.quote} [{c.source}]" for c in citations)
+        return EvidenceResponse(status=status, answer=answer, sources=sources, citations=citations)
 
     async def rag(req: RetrieveRequest) -> RagResponse:
         if llm is None:
@@ -704,6 +734,7 @@ def create_app(
     v1.get("/health")(health)
     v1.post("/retrieve", response_model=RetrieveResponse)(retrieve)
     v1.post("/rag", response_model=RagResponse)(rag)
+    v1.post("/rag/evidence", response_model=EvidenceResponse)(evidence_answer)
     v1.get("/stats")(stats)
     v1.get("/documents", response_model=DocumentsResponse)(list_documents)
     v1.get("/config")(ui_config)

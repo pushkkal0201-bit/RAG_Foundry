@@ -221,6 +221,8 @@ class _HybridCapableConfig(BaseModel):
     """
 
     hybrid: bool = False
+    hybrid_incremental: bool = False
+    hybrid_adaptive: bool = False
     hybrid_max_chunks: int = Field(default=5_000_000, ge=1)
     # Upper bound on how stale the in-process BM25 index may get. The index
     # is rebuilt at once when the backend reports a change (row count; on
