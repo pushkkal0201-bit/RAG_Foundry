@@ -27,7 +27,6 @@ from pydantic import (
     model_validator,
 )
 
-from serviette import APP_NAME
 
 # ---------------------------------------------------------------------------
 # Sources
@@ -740,7 +739,7 @@ class FrontendConfig(BaseModel):
     port: int = 3000
     # Base URL of the serviette server API this frontend talks to.
     api_url: str = "http://localhost:8989"
-    title: str = APP_NAME
+    title: str = "RAG_Foundry"
 
 
 # ---------------------------------------------------------------------------
