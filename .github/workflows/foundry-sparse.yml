@@ -41,7 +41,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r evalgate-service/p0/requirements.txt
+      - run: python -m pip install pyyaml -r evalgate-service/p0/requirements.txt
       - name: Compare adaptive retrieval to the recorded baseline
         run: |
           python -m uvicorn main:app --app-dir evalgate-service/p0 --host 127.0.0.1 --port 8011 &
