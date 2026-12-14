@@ -16,7 +16,7 @@ RAG_Foundry extends [Pathway Serviette](https://github.com/pathwaycom/serviette)
 flowchart LR
     D[Documents] --> I[Serviette indexer]
     I --> V[Vector store]
-    I --> B[BM25 snapshot]
+    V -->|versioned scan| B[BM25 snapshot]
     Q[Query] --> V
     Q --> B
     V --> F[Rank fusion]
@@ -30,6 +30,37 @@ flowchart LR
 Conceptual live retrieval flow; hybrid ranking and caching depend on configuration. The local inspector runs independently.
 
 ## Performance
+
+### SciFact retrieval at K = 10
+
+**Equal-weight fusion ranked highest on all three quality metrics.** It retrieved
+5.61 percentage points more relevant documents on average than BM25. Its
+median query took 10.03 ms versus 2.85 ms for BM25. The adaptive heuristic
+remains opt-in.
+
+| Method | Recall | MRR | nDCG | p50 ms | p95 ms | Serial QPS |
+|---|---:|---:|---:|---:|---:|---:|
+| BM25 | 0.7816 | 0.6340 | 0.6646 | 2.85 | 6.03 | 325.2 |
+| MiniLM | 0.7833 | 0.6047 | 0.6451 | 5.49 | 8.60 | 172.5 |
+| **Equal-weight RRF** | **0.8377** | **0.6454** | **0.6905** | 10.03 | 16.89 | 95.2 |
+| Adaptive RRF | 0.8021 | 0.6387 | 0.6751 | 10.38 | 17.68 | 92.2 |
+
+```mermaid
+xychart-beta
+    title "SciFact recall at 10"
+    x-axis ["BM25", "MiniLM", "Equal RRF", "Adaptive RRF"]
+    y-axis "Recall" 0 --> 1
+    bar [0.7816, 0.7833, 0.8377, 0.8021]
+```
+
+[Recorded run](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49393277811) · [Full rankings](benchmarks/scifact_results.json) · [Reproduce](#independent-evaluation)
+
+The untouched BEIR SciFact test split covers 300 judged queries over 5,183
+documents. The CPU runner reported AMD EPYC 9V74. Building BM25 took 1.20 s
+and MiniLM encoding plus setup took 226.23 s. Peak process RSS was 579.24 MiB.
+Timing includes query encoding where applicable and excludes HTTP and generation.
+
+### Synthetic keyword benchmark
 
 Recorded warm keyword search on 10,000 synthetic chunks:
 
@@ -84,6 +115,28 @@ The command splits files on blank lines, indexes them in memory and prints the t
 
 See the [configuration, measured trade-offs and API examples](docs/foundry-live.md). Both retrieval flags default to off. The existing chat route remains available.
 
+### Start the full service
+
+Use Python 3.12 in a virtual environment. The demo downloads a local embedding
+model on first use. Configure a real LLM for evidence selection. For an existing
+store, use [the configuration example](docs/foundry-live.md) and run
+`serviette up --config config.yaml` in place of the demo.
+
+```bash
+python -m pip install -e ".[dev,local]"
+serviette demo
+```
+
+In a second terminal, query the local API.
+
+```bash
+curl -fsS http://127.0.0.1:8989/api/v1/retrieve -H 'Content-Type: application/json' -d '{"query":"Team plan price","k":3}'
+curl -fsS http://127.0.0.1:8989/api/v1/rag/evidence -H 'Content-Type: application/json' -d '{"query":"What does the Team plan cost?","k":3}'
+```
+
+Read the [deployment boundaries](docs/foundry-external-validation.md#deployment-boundary)
+before exposing the service. The included Compose stack is a benchmark fixture.
+
 ## Where the changes live
 
 - [Index and score explanations](serviette/server/bm25.py) store term contributions by matching row. The existing [hybrid search](serviette/server/hybrid.py) uses the index when its keyword leg is enabled. Only the inspector requests explanations.
@@ -98,6 +151,10 @@ The [evidence cache](docs/foundry-cache.md) reuses verified quote selections acr
 ## Retrieval monitor
 
 Set `server.observability: true` in the server configuration and restart. Open [the local dashboard](http://127.0.0.1:8989/observability) to see traffic, latency, HTTP errors, citation outcomes and cache usage. [Metric definitions and setup](docs/foundry-monitor.md).
+
+![Dashboard with two simulated evidence requests](docs/assets/foundry-1280.png)
+
+[Mobile view](docs/assets/foundry-375.png) · [Browser test run](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49388231872) with stubbed retrieval and generation.
 
 ## Retrieval evaluation
 
@@ -118,7 +175,7 @@ The focused workflow runs `python -m benchmarks.foundry_minilm` with the CPU ONN
 | Equal weights | 0.9583 | 0.9509 | 1.0000 | 0.9761 |
 | Adaptive | 0.9792 | 0.9670 | 0.9792 | 0.9662 |
 
-The better policy depended on the cutoff. Keep equal weights as the default pending validation on a larger independent corpus. These neural results are separate from the offline trigram baseline used for the EvalGate check.
+The better policy depended on the cutoff. Equal weights also led on the independent SciFact comparison above. These neural results are separate from the offline trigram baseline used for the EvalGate check.
 
 ## Verify locally
 
@@ -138,7 +195,18 @@ Use a locally downloaded BEIR-format dataset such as SciFact:
 python -m benchmarks.foundry_beir /path/to/scifact -k 10
 ```
 
-The adapter reports BM25 recall, MRR, nDCG and input fingerprints. External dataset results have not yet been recorded. See [external validation and snapshot churn](docs/foundry-external-validation.md).
+To reproduce all four methods on Linux with Python 3.12, run
+
+```bash
+python -m pip install -r benchmarks/scifact-requirements.txt
+bash benchmarks/scifact.sh > scifact.json
+```
+
+The [protocol and operational checks](docs/foundry-external-validation.md) cover
+input hashes, measurement boundaries and a real DuckDB concurrency regression.
+For the full service environment, run `python -m pytest -m "not slow and not integration"`
+and `python -m benchmarks.foundry_http`. Engine and integration tests require
+additional dependencies, service access and a configured Pathway license.
 
 ## Limitations
 
@@ -146,7 +214,7 @@ The adapter reports BM25 recall, MRR, nDCG and input fingerprints. External data
 - Verbatim evidence checks do not guarantee answer relevance or completeness.
 - Incremental snapshots still require fetching the current corpus rows.
 - Semantic caching is intended for trusted single-tenant use and is disabled by default.
-- Production-scale deployment and independent dense/hybrid evaluation remain open.
+- Production-scale load, tenant isolation and independently judged answer quality remain open.
 
 ## Full RAG service and provenance
 

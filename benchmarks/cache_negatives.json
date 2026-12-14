@@ -1,0 +1,83 @@
+[
+  {
+    "terms": [
+      "price 49 EUR",
+      "price 59 EUR"
+    ],
+    "cosine": 0.9638927738645046,
+    "above_threshold": false,
+    "false_hit": false
+  },
+  {
+    "terms": [
+      "temperature -5",
+      "temperature 5"
+    ],
+    "cosine": 0.9943369863412762,
+    "above_threshold": true,
+    "false_hit": false
+  },
+  {
+    "terms": [
+      "limit <5",
+      "limit >5"
+    ],
+    "cosine": 0.9921503654950944,
+    "above_threshold": true,
+    "false_hit": false
+  },
+  {
+    "terms": [
+      "region EU",
+      "region US"
+    ],
+    "cosine": 0.9114123846088057,
+    "above_threshold": false,
+    "false_hit": false
+  },
+  {
+    "terms": [
+      "SKU-RED",
+      "SKU-BLUE"
+    ],
+    "cosine": 0.9330124596767767,
+    "above_threshold": false,
+    "false_hit": false
+  },
+  {
+    "terms": [
+      "include discount",
+      "exclude discount"
+    ],
+    "cosine": 0.9663861675913142,
+    "above_threshold": false,
+    "false_hit": false
+  },
+  {
+    "terms": [
+      "allowed",
+      "not allowed"
+    ],
+    "cosine": 0.9889574668125592,
+    "above_threshold": true,
+    "false_hit": false
+  },
+  {
+    "terms": [
+      "access enabled",
+      "access disabled"
+    ],
+    "cosine": 0.9681967405417289,
+    "above_threshold": false,
+    "false_hit": false
+  },
+  {
+    "terms": [
+      "Team",
+      "Starter"
+    ],
+    "cosine": 0.7605373142408571,
+    "above_threshold": false,
+    "false_hit": false
+  }
+]
