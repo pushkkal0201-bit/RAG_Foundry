@@ -57,6 +57,10 @@ Run `python -m benchmarks.foundry_eval -k 3` after installing the test dependenc
 
 [Run the EvalGate integration and local HTTP benchmark](docs/foundry-validation.md). The gate compares retrieval metrics at two cutoffs. The benchmark checks top-five result counts and first-place accuracy under concurrency.
 
+## Neural retrieval validation
+
+The focused workflow runs `python -m benchmarks.foundry_minilm` with the CPU ONNX version of all-MiniLM-L6-v2. It embeds the demo passages and queries, writes a temporary DuckDB index and compares the hybrid accessor with the evaluator at k=3 and k=5. The minilm-results artifact includes the model revision and per-query rankings. This tests retrieval only. See the [workflow](.github/workflows/foundry-sparse.yml) for dependencies.
+
 ## Verify locally
 
 ```bash

@@ -9,7 +9,7 @@ name: CI
 
 on:
   push:
-    branches: [main, foundry-retrieval]
+    branches: [main]
   pull_request:
 
 permissions:

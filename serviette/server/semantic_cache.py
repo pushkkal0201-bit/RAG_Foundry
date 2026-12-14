@@ -53,7 +53,7 @@ class EvidenceCache:
         self.config = config
         self.clock = clock
         self.entries = OrderedDict()
-        self.counts = dict(exact=0, semantic=0, misses=0, evictions=0, expired=0)
+        self.counts = {"exact": 0, "semantic": 0, "misses": 0, "evictions": 0, "expired": 0}
 
     def _expire(self):
         now = self.clock()

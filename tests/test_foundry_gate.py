@@ -27,10 +27,11 @@ class GateTests(unittest.TestCase):
 
     def test_bad_service(self):
         for status, body in [(503, {}), (200, {"passed": "true"}), (200, {"passed": True, "delta": 1})]:
-            transport = httpx.MockTransport(lambda req: httpx.Response(status, json=body))
-            with httpx.Client(base_url="http://test", transport=transport) as c:
-                with self.assertRaises((httpx.HTTPError, ValueError)):
-                    compare(c, self.base, self.new, "adaptive", 0)
+            transport = httpx.MockTransport(lambda req, code=status, data=body: httpx.Response(code, json=data))
+            with httpx.Client(base_url="http://test", transport=transport) as c, self.assertRaises(
+                (httpx.HTTPError, ValueError)
+            ):
+                compare(c, self.base, self.new, "adaptive", 0)
 
     def test_mismatch(self):
         self.new["k"] = 10

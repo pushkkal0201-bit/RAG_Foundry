@@ -31,11 +31,12 @@ from pydantic import BaseModel, Field
 
 from serviette.config.schema import (
     AdaptiveRagConfig,
-    FrontendConfig,
     DocumentsConfig,
+    FrontendConfig,
     ServietteConfig,
 )
-from serviette.server import documents as docmode, evidence
+from serviette.server import documents as docmode
+from serviette.server import evidence
 from serviette.server.accessors import AsyncVectorAccessor, build_accessor
 from serviette.server.accessors.abstract import IndexBusyError, IndexNotReadyError
 from serviette.server.decompose import decompose_query
@@ -43,8 +44,8 @@ from serviette.server.embedder import AsyncEmbedder, build_embedder
 from serviette.server.llm import DEFAULT_SYSTEM_PROMPT, AsyncLLM, build_llm
 from serviette.server.observability import Monitor, ObserveRequests
 from serviette.server.ranking import interleave_merge, mmr_select
-from serviette.server.semantic_cache import EvidenceCache, make_key
 from serviette.server.reranker import AsyncReranker, build_reranker
+from serviette.server.semantic_cache import EvidenceCache, make_key
 
 logger = logging.getLogger(__name__)
 
