@@ -1,0 +1,28 @@
+name: Independent SciFact retrieval
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'benchmarks/scifact*'
+      - 'benchmarks/foundry_beir.py'
+      - '.github/workflows/scifact.yml'
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r benchmarks/scifact-requirements.txt
+      - run: bash benchmarks/scifact.sh > scifact.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scifact-test
+          path: scifact.json
+          if-no-files-found: error

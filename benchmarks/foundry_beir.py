@@ -1,30 +1,35 @@
 """Evaluate BM25 on a locally downloaded BEIR-format dataset; no network access."""
+
 import argparse
 import hashlib
 import json
 import statistics
 from pathlib import Path
 
-from serviette.server.bm25 import Bm25Index
 from benchmarks.foundry_eval import metrics
+from serviette.server.bm25 import Bm25Index
 
 
-def evaluate(root, split="test", k=10):
-    if k < 1:
-        raise ValueError("k must be positive")
+def load_dataset(root, split):
+    if split not in {"train", "dev", "test"}:
+        raise ValueError("invalid split")
     paths = [root / "corpus.jsonl", root / "queries.jsonl", root / "qrels" / (split + ".tsv")]
+
     def records(path):
         with path.open(encoding="utf-8") as stream:
             for line in stream:
                 if line.strip():
                     yield json.loads(line)
+
     docs = {}
     for row in records(paths[0]):
         key = str(row["_id"])
         if key in docs:
             raise ValueError("duplicate corpus ID")
-        docs[key] = {"text": (row.get("title", "") + " " + row["text"]).strip(),
-                     "metadata": {"id": key}}
+        docs[key] = {
+            "text": (row.get("title", "") + " " + row["text"]).strip(),
+            "metadata": {"id": key},
+        }
     queries = {}
     for row in records(paths[1]):
         key = str(row["_id"])
@@ -33,7 +38,7 @@ def evaluate(root, split="test", k=10):
         queries[key] = row["text"]
     labels = {}
     with paths[2].open(encoding="utf-8") as stream:
-        if next(stream).strip().split("\t") != ["query-id", "corpus-id", "score"]:
+        if next(stream, "").strip().split("\t") != ["query-id", "corpus-id", "score"]:
             raise ValueError("unexpected qrels header")
         for line in stream:
             q, d, grade = line.rstrip("\n").split("\t")
@@ -44,21 +49,38 @@ def evaluate(root, split="test", k=10):
                 labels.setdefault(q, {})[d] = grade
     if not docs or not labels:
         raise ValueError("empty corpus or positive qrels")
-    index = Bm25Index(list(docs.values()), False)
-    details = {}
-    for q, grades in sorted(labels.items()):
-        ids = [h["metadata"]["id"] for h in index.search(queries[q], k)]
-        details[q] = {"ids": ids, **metrics(ids, grades, k)}
+
     def digest(path):
         h = hashlib.sha256()
         with path.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 h.update(chunk)
         return h.hexdigest()
-    return {"method": "BM25", "split": split, "k": k, "documents": len(docs),
-            "queries": len(details), "sha256": {p.name: digest(p) for p in paths},
-            "means": {m: statistics.mean(r[m] for r in details.values())
-                      for m in ("recall", "mrr", "ndcg")}, "details": details}
+
+    return docs, queries, labels, {p.name: digest(p) for p in paths}
+
+
+def evaluate(root, split="test", k=10):
+    if k < 1:
+        raise ValueError("k must be positive")
+    docs, queries, labels, hashes = load_dataset(root, split)
+    index = Bm25Index(list(docs.values()), False)
+    details = {}
+    for q, grades in sorted(labels.items()):
+        ids = [h["metadata"]["id"] for h in index.search(queries[q], k)]
+        details[q] = {"ids": ids, **metrics(ids, grades, k)}
+    return {
+        "method": "BM25",
+        "split": split,
+        "k": k,
+        "documents": len(docs),
+        "queries": len(details),
+        "sha256": hashes,
+        "means": {
+            m: statistics.mean(r[m] for r in details.values()) for m in ("recall", "mrr", "ndcg")
+        },
+        "details": details,
+    }
 
 
 if __name__ == "__main__":
