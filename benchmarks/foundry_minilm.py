@@ -8,7 +8,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 import onnxruntime as ort
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import hf_hub_download
 from tokenizers import Tokenizer
 
 from benchmarks.foundry_eval import CORPUS, LABELS, evaluate, passages
@@ -75,6 +75,6 @@ async def run(path, revision):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as folder:
-        revision = HfApi().model_info(MODEL).sha
+        revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
         result = asyncio.run(run(str(Path(folder) / "test.duckdb"), revision))
         Path("minilm-results.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

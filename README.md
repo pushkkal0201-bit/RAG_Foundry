@@ -61,11 +61,20 @@ Run `python -m benchmarks.foundry_eval -k 3` after installing the test dependenc
 
 The focused workflow runs `python -m benchmarks.foundry_minilm` with the CPU ONNX version of all-MiniLM-L6-v2. It embeds the demo passages and queries, writes a temporary DuckDB index and compares the hybrid accessor with the evaluator at k=3 and k=5. The minilm-results artifact includes the model revision and per-query rankings. This tests retrieval only. See the [workflow](.github/workflows/foundry-sparse.yml) for dependencies.
 
+[Recorded MiniLM results](benchmarks/foundry_minilm_results.json) on 24 demo questions and 18 passages
+
+| Fusion | Recall@3 | nDCG@3 | Recall@5 | nDCG@5 |
+|---|---:|---:|---:|---:|
+| Equal weights | 0.9583 | 0.9509 | 1.0000 | 0.9761 |
+| Adaptive | 0.9792 | 0.9670 | 0.9792 | 0.9662 |
+
+The better policy depended on the cutoff. Keep equal weights as the default pending validation on a larger independent corpus. These neural results are separate from the offline trigram baseline used for the EvalGate check.
+
 ## Verify locally
 
 ```bash
-python -m pip install typing_extensions
-python -m unittest discover -s tests -p test_foundry_sparse.py -v
+python -m pip install typing_extensions fastapi "pydantic>=2" httpx pyyaml
+python -m unittest discover -s tests -p "test_foundry*.py" -v
 python -m benchmarks.foundry_sparse
 ```
 

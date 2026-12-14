@@ -1,0 +1,59 @@
+{
+  "revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+  "model": "sentence-transformers/all-MiniLM-L6-v2",
+  "queries": 24,
+  "passages": 18,
+  "run": "https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49383835690",
+  "runs": [
+    {
+      "k": 3,
+      "means": {
+        "bm25": {
+          "recall": 0.958333,
+          "mrr": 0.979167,
+          "ndcg": 0.959761
+        },
+        "vector": {
+          "recall": 0.958333,
+          "mrr": 0.909722,
+          "ndcg": 0.914804
+        },
+        "fixed": {
+          "recall": 0.958333,
+          "mrr": 0.979167,
+          "ndcg": 0.950882
+        },
+        "adaptive": {
+          "recall": 0.979167,
+          "mrr": 0.979167,
+          "ndcg": 0.967001
+        }
+      }
+    },
+    {
+      "k": 5,
+      "means": {
+        "bm25": {
+          "recall": 0.958333,
+          "mrr": 0.979167,
+          "ndcg": 0.959761
+        },
+        "vector": {
+          "recall": 1,
+          "mrr": 0.909722,
+          "ndcg": 0.936809
+        },
+        "fixed": {
+          "recall": 1,
+          "mrr": 0.979167,
+          "ndcg": 0.976088
+        },
+        "adaptive": {
+          "recall": 0.979167,
+          "mrr": 0.979167,
+          "ndcg": 0.966205
+        }
+      }
+    }
+  ]
+}
