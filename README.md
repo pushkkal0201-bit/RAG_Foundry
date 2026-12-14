@@ -53,6 +53,10 @@ Set `server.observability: true` in the server configuration and restart. Open [
 
 Run `python -m benchmarks.foundry_eval -k 3` after installing the test dependency below. [Compare BM25, trigram vectors and two fusion policies](docs/foundry-evaluation.md) on 24 labelled questions or supply external rankings. Adaptive and equal weights tied on all three metrics at k=3.
 
+## Quality gates and load checks
+
+[Run the EvalGate integration and local HTTP benchmark](docs/foundry-validation.md). The gate compares retrieval metrics at two cutoffs. The benchmark checks top-five result counts and first-place accuracy under concurrency.
+
 ## Verify locally
 
 ```bash

@@ -1,0 +1,38 @@
+{
+  "python": "3.12.16",
+  "chunks": 1000,
+  "warmup": 10,
+  "server_requests": 370,
+  "runs": [
+    {
+      "concurrency": 1,
+      "requests": 120,
+      "failures": {},
+      "seconds": 5.992,
+      "successful_rps": 20.03,
+      "p50_ms": 48.58,
+      "p95_ms": 55.31,
+      "p99_ms": 63.71
+    },
+    {
+      "concurrency": 4,
+      "requests": 120,
+      "failures": {},
+      "seconds": 1.668,
+      "successful_rps": 71.95,
+      "p50_ms": 52.5,
+      "p95_ms": 71.17,
+      "p99_ms": 85.99
+    },
+    {
+      "concurrency": 12,
+      "requests": 120,
+      "failures": {},
+      "seconds": 1.617,
+      "successful_rps": 74.2,
+      "p50_ms": 95.28,
+      "p95_ms": 315.25,
+      "p99_ms": 425.26
+    }
+  ]
+}
