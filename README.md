@@ -138,7 +138,7 @@ Use a locally downloaded BEIR-format dataset such as SciFact:
 python -m benchmarks.foundry_beir /path/to/scifact -k 10
 ```
 
-The adapter reports BM25 recall, MRR, nDCG and input fingerprints. The [external validation workflow](.github/workflows/foundry-external.yml) also compares MiniLM, equal-weight and adaptive hybrid retrieval on SciFact and measures keyword search at up to 100,000 synthetic chunks. Results are uploaded as workflow artifacts; no scores are claimed without a completed run. See [external validation and snapshot churn](docs/foundry-external-validation.md).
+The adapter reports BM25 recall, MRR, nDCG and input fingerprints. The [external validation workflow](.github/workflows/foundry-external.yml) also compares MiniLM, equal-weight and adaptive hybrid retrieval on SciFact and measures keyword search at up to 100,000 synthetic chunks. The [completed SciFact test run](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49538410318) recorded Recall@10 of **83.77%** for equal-weight hybrid, compared with 78.16% for BM25, 78.33% for MiniLM and 80.21% for adaptive hybrid. Equal-weight fusion led all three metrics at k=3, 5 and 10. The 100,000-chunk keyword benchmark also passed ranking-parity checks. See [recorded results, methodology and limitations](docs/foundry-external-validation.md#recorded-scifact-test-results-2026-12-15).
 
 ## Limitations
 
@@ -146,7 +146,7 @@ The adapter reports BM25 recall, MRR, nDCG and input fingerprints. The [external
 - Verbatim evidence checks do not guarantee answer relevance or completeness.
 - Incremental snapshots still require fetching the current corpus rows.
 - Semantic caching is intended for trusted single-tenant use and is disabled by default.
-- Production-scale deployment and independent dense/hybrid evaluation remain open.
+- Production-scale deployment, answer-level evaluation and replication on additional independent datasets remain open.
 
 ## Full RAG service and provenance
 
