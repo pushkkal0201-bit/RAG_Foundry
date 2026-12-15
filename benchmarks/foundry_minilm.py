@@ -18,25 +18,30 @@ from serviette.server.accessors.duckdb import DuckDbAccessor
 MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 
-def encode(texts, revision):
+def encode(texts, revision, batch_size=32):
+    if batch_size < 1 or not texts:
+        raise ValueError("Positive batch size and nonempty texts required")
     def download(name):
         return hf_hub_download(MODEL, name, revision=revision)
 
     tokenizer = Tokenizer.from_file(download("tokenizer.json"))
     tokenizer.enable_truncation(max_length=256)
     tokenizer.enable_padding()
-    tokens = tokenizer.encode_batch(texts)
-    inputs = {k: np.array([getattr(t, attr) for t in tokens], dtype=np.int64)
-              for k, attr in (("input_ids", "ids"), ("attention_mask", "attention_mask"),
-                              ("token_type_ids", "type_ids"))}
     session = ort.InferenceSession(download("onnx/model.onnx"), providers=["CPUExecutionProvider"])
-    hidden = session.run(None, {i.name: inputs[i.name] for i in session.get_inputs()})[0]
-    mask = inputs["attention_mask"][:, :, None]
-    pooled = (hidden * mask).sum(axis=1) / mask.sum(axis=1)
-    vectors = pooled / np.linalg.norm(pooled, axis=1, keepdims=True)
-    if vectors.shape != (len(texts), 384) or not np.isfinite(vectors).all():
-        raise ValueError("Invalid embedding output")
-    return vectors.tolist()
+    result = []
+    for start in range(0, len(texts), batch_size):
+        tokens = tokenizer.encode_batch(texts[start:start + batch_size])
+        inputs = {k: np.array([getattr(t, attr) for t in tokens], dtype=np.int64)
+                  for k, attr in (("input_ids", "ids"), ("attention_mask", "attention_mask"),
+                                  ("token_type_ids", "type_ids"))}
+        hidden = session.run(None, {i.name: inputs[i.name] for i in session.get_inputs()})[0]
+        mask = inputs["attention_mask"][:, :, None]
+        pooled = (hidden * mask).sum(axis=1) / mask.sum(axis=1)
+        vectors = pooled / np.linalg.norm(pooled, axis=1, keepdims=True)
+        if vectors.shape != (len(tokens), 384) or not np.isfinite(vectors).all():
+            raise ValueError("Invalid embedding output")
+        result.extend(vectors.tolist())
+    return result
 
 
 async def run(path, revision):
