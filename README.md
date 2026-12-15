@@ -1,20 +1,67 @@
-# RAG_Foundry
+<div align="center">
 
-**Explainable retrieval infrastructure for document-grounded AI.**
+<img src="docs/assets/foundry-banner.svg" alt="RAG Foundry — explainable retrieval infrastructure" width="100%">
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://www.python.org/)
 [![Foundry CI](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/workflows/foundry-sparse.yml/badge.svg)](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/workflows/foundry-sparse.yml)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![MIT License](https://img.shields.io/badge/License-MIT-2D9D85)](LICENSE)
+[![SciFact benchmark](https://img.shields.io/badge/Evaluation-SciFact-236B8E)](docs/foundry-external-validation.md)
 
-RAG_Foundry extends [Pathway Serviette](https://github.com/pathwaycom/serviette) with explainable sparse retrieval, optional adaptive hybrid ranking, incremental indexing, evidence caching and reproducible evaluation.
+**[Quickstart](#quickstart) · [Architecture](#architecture) · [Results](#measured-results) · [Source map](#repository-guide) · [Validation](#reproduce-the-results)**
 
-[Quickstart](#try-it-in-a-minute) · [Architecture](#architecture) · [Benchmarks](#performance) · [Testing](#verify-locally) · [Provenance](#full-rag-service-and-provenance)
+</div>
+
+## Overview
+
+RAG_Foundry is an independently maintained retrieval engineering project focused on **explainable search, changing document collections, evidence-grounded responses and measurable retrieval quality**. It extends the MIT-licensed [Pathway Serviette](https://github.com/pathwaycom/serviette) service with Foundry-specific indexing, evidence and evaluation capabilities.
+
+**Maintainer:** [Pushkkal Gupta](https://github.com/pushkkal0201-bit) · AI engineering / retrieval systems
+
+### Engineering highlights
+
+| Capability | Implementation |
+| --- | --- |
+| Explainable sparse retrieval | Inverted BM25 index with per-term score contributions |
+| Hybrid ranking | Dense and sparse candidates combined by reciprocal rank fusion; optional adaptive weights |
+| Incremental indexing | Copy-on-write posting updates with snapshot-safe readers |
+| Evidence verification | Verbatim source excerpts and character offsets; optional revalidated cache |
+| Observability | Retrieval latency, error, citation and cache metrics |
+| Reproducible validation | SciFact, MiniLM, synthetic scale tests, regression checks and EvalGate integration |
+
+## Measured results
+
+### Independent retrieval evaluation
+
+Recorded on the **SciFact test set** using the same judged queries across methods. Higher is better.
+
+| Method | Recall@3 | Recall@5 | Recall@10 | nDCG@10 |
+| --- | ---: | ---: | ---: | ---: |
+| BM25 | 68.07% | 72.09% | 78.16% | 0.665 |
+| MiniLM | 66.03% | 73.79% | 78.33% | 0.645 |
+| **Equal-weight hybrid** | **71.19%** | **75.96%** | **83.77%** | **0.691** |
+| Adaptive hybrid | 67.27% | 73.38% | 80.21% | 0.675 |
+
+Equal-weight fusion leads all three recorded metrics at k=3, 5 and 10. Its Recall@10 is **5.61 percentage points above BM25**. The equal-weight policy remains the default when hybrid retrieval is enabled.
+
+[Full metrics and methodology](docs/foundry-external-validation.md#recorded-scifact-test-results-2026-12-15) · [Successful evaluation run](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49538410318)
+
+### Sparse index performance
+
+| Synthetic query type (10,000 chunks) | Median speedup over scan |
+| --- | ---: |
+| Rare term | **600.47×** |
+| Mixed terms | 13.49× |
+| Common terms | 7.85× |
+
+Rare-term search went from approximately 8.03 ms to 0.013 ms, with higher cold-build time and traced allocations. Ranking parity also passed at **100,000 synthetic chunks**. These measurements concern keyword search, not end-to-end RAG latency.
+
+[Raw 10k results](benchmarks/foundry_results.json) · [Sparse benchmark methodology](docs/foundry-sparse.md) · [Scale validation](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49538410318/job/152520789472)
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    D[Documents] --> I[Serviette indexer]
+    D[Document collection] --> I[Service indexer]
     I --> V[Vector store]
     I --> B[BM25 snapshot]
     Q[Query] --> V
@@ -24,132 +71,99 @@ flowchart LR
     F --> E[Evidence selection]
     E --> C[Verified excerpts]
     E -. optional .-> K[Evidence cache]
-    K -. revalidated .-> E
+    K -. revalidation .-> E
 ```
 
-Conceptual live retrieval flow; hybrid ranking and caching depend on configuration. The local inspector runs independently.
+The diagram shows the conceptual live retrieval path. Hybrid ranking, incremental indexing, caching and monitoring are configuration-dependent. The local inspector works independently of the full service.
 
-## Performance
+## Quickstart
 
-Recorded warm keyword search on 10,000 synthetic chunks:
+### Run the local retrieval inspector
 
-| Query type | Speedup over scan |
-|---|---:|
-| Rare term | **600.47×** |
-| Mixed terms | **13.49×** |
-| Common terms | **7.85×** |
-
-Rare-term latency: approximately 8.03 ms → 0.013 ms. Index build time increased from about 314 ms to 862 ms and peak Python allocations from 23.73 to 29.65 MiB. These are keyword microbenchmarks, not end-to-end RAG latency. [Raw results](benchmarks/foundry_results.json) · [Methodology](docs/foundry-sparse.md)
-
-## Capabilities
-
-| Component | Purpose |
-|---|---|
-| Inverted BM25 | Fast keyword ranking and term-level explanations |
-| Hybrid retrieval | Combine sparse and dense rankings |
-| Incremental snapshots | Reuse unchanged term postings |
-| Evidence endpoint | Return verbatim source excerpts and offsets |
-| Optional cache | Reuse quote selections with source revalidation |
-| Evaluation and CI | Measure ranking quality and detect regressions |
-
-## Try it in a minute
-
-From this checkout with Python 3.10 or newer, run the following command. The inspector uses only the standard library and bundled Markdown files. No model, API key or database is needed.
+Python 3.10+ is sufficient; no API key, model or database is needed for this example.
 
 ```bash
+git clone https://github.com/pushkkal0201-bit/RAG_Foundry.git
+cd RAG_Foundry
 python -m serviette.foundry "129 EUR" -k 1
 ```
 
-The best match starts at [pricing.md, line 5](serviette/demo/corpus/pricing.md#L5). The JSON includes the actual passage, its source location and the terms contributing to the score.
-
-| Query term | BM25 contribution |
-|---|---:|
-| 129 | 1.748 |
-| eur | 2.741 |
-| **Total** | **4.489** |
-
-Scores express lexical relevance within this corpus. They do not measure factual confidence. To inspect your own UTF-8 Markdown and text files, point the command at a directory.
+The inspector returns a ranked passage, source location and BM25 term contributions. In the bundled example, the best match begins at [pricing.md, line 5](serviette/demo/corpus/pricing.md#L5).
 
 ```bash
 python -m serviette.foundry "refund deadline" --corpus ./documents -k 5
 ```
 
-The command splits files on blank lines, indexes them in memory and prints the top passages. Each invocation rebuilds the index. After a package install the same command is available as `rag-foundry`.
+The inspector reads UTF-8 Markdown and text files, splits them on blank lines, and builds an in-memory index per invocation. Scores represent lexical relevance, not factual confidence.
 
-## Live retrieval and citations
+### Run the full service
 
-- Enable `hybrid_incremental` for copy-on-write keyword updates on changing corpora.
-- Enable `hybrid_adaptive` to vary the balance between keyword and vector ranks by query.
-- Use `POST /api/v1/rag/evidence` to return only excerpts matched verbatim against retrieved text, with source numbers and character offsets.
+Install this checkout rather than the upstream published package:
 
-See the [configuration, measured trade-offs and API examples](docs/foundry-live.md). Both retrieval flags default to off. The existing chat route remains available.
+```bash
+python -m pip install -e ".[local]"
+```
 
-## Where the changes live
+Follow the [full service setup](SERVIETTE.md) for configuration, credentials and launch commands. The existing `serviette` command and imports are maintained for compatibility; the local inspector is also available as `rag-foundry`.
 
-- [Index and score explanations](serviette/server/bm25.py) store term contributions by matching row. The existing [hybrid search](serviette/server/hybrid.py) uses the index when its keyword leg is enabled. Only the inspector requests explanations.
-- [Local inspector](serviette/foundry.py) records relative file paths and one-based starting lines. It runs independently of the full chat service.
-- [Benchmarks and design](docs/foundry-sparse.md) compare warm keyword searches, index build time and peak Python allocations. The new index trades higher build cost for faster repeated lookups.
-- [Regression tests](tests/test_foundry_sparse.py) check ranking parity, tie order, cache invalidation and term attribution.
+See [live retrieval and citations](docs/foundry-live.md) for hybrid settings and the evidence endpoint, and [observability](docs/foundry-monitor.md) for the local monitoring dashboard. The evidence endpoint validates source excerpts rather than asserting generated-answer correctness.
 
-### Optional semantic cache
+## Repository guide
 
-The [evidence cache](docs/foundry-cache.md) reuses verified quote selections across similar questions when the retrieved source snapshot matches. Retrieval still runs on every request. The cache defaults to off.
+```text
+RAG_Foundry/
+├── serviette/               # Service and Foundry extensions
+│   ├── foundry.py           # Local retrieval inspector
+│   └── server/              # BM25, snapshots, fusion, evidence
+├── benchmarks/              # Reproducible experiments and results
+├── tests/                   # Regression and integration tests
+├── docs/                    # Engineering guides and visual assets
+├── scripts/                 # Validation utilities
+├── .github/workflows/       # Automated CI and evaluation
+├── ATTRIBUTION.md           # Source provenance
+└── pyproject.toml           # Packaging and dependencies
+```
 
-## Retrieval monitor
+| Explore | Start here |
+| --- | --- |
+| Sparse ranking and index design | [bm25.py](serviette/server/bm25.py) · [incremental.py](serviette/server/incremental.py) |
+| Hybrid fusion | [hybrid.py](serviette/server/hybrid.py) · [ranking.py](serviette/server/ranking.py) |
+| Neural and external validation | [SciFact evaluator](benchmarks/foundry_beir_hybrid.py) · [MiniLM runner](benchmarks/foundry_minilm.py) |
+| Engineering documentation | [Source and documentation map](docs/foundry-guide.md) |
+| Tests and quality gates | [Regression suite](tests/) · [Validation guide](docs/foundry-validation.md) |
 
-Set `server.observability: true` in the server configuration and restart. Open [the local dashboard](http://127.0.0.1:8989/observability) to see traffic, latency, HTTP errors, citation outcomes and cache usage. [Metric definitions and setup](docs/foundry-monitor.md).
-
-## Retrieval evaluation
-
-Run `python -m benchmarks.foundry_eval -k 3` after installing the test dependency below. [Compare BM25, trigram vectors and two fusion policies](docs/foundry-evaluation.md) on 24 labelled questions or supply external rankings. Adaptive and equal weights tied on all three metrics at k=3.
-
-## Quality gates and load checks
-
-[Run the EvalGate integration and local HTTP benchmark](docs/foundry-validation.md). The gate compares retrieval metrics at two cutoffs. The benchmark checks top-five result counts and first-place accuracy under concurrency.
-
-## Neural retrieval validation
-
-The focused workflow runs `python -m benchmarks.foundry_minilm` with the CPU ONNX version of all-MiniLM-L6-v2. It embeds the demo passages and queries, writes a temporary DuckDB index and compares the hybrid accessor with the evaluator at k=3 and k=5. The minilm-results artifact includes the model revision and per-query rankings. This tests retrieval only. See the [workflow](.github/workflows/foundry-sparse.yml) for dependencies.
-
-[Recorded MiniLM results](benchmarks/foundry_minilm_results.json) on 24 demo questions and 18 passages
-
-| Fusion | Recall@3 | nDCG@3 | Recall@5 | nDCG@5 |
-|---|---:|---:|---:|---:|
-| Equal weights | 0.9583 | 0.9509 | 1.0000 | 0.9761 |
-| Adaptive | 0.9792 | 0.9670 | 0.9792 | 0.9662 |
-
-The better policy depended on the cutoff. Keep equal weights as the default pending validation on a larger independent corpus. These neural results are separate from the offline trigram baseline used for the EvalGate check.
-
-## Verify locally
+## Reproduce the results
 
 ```bash
 python -m pip install typing_extensions fastapi "pydantic>=2" httpx pyyaml
 python -m unittest discover -s tests -p "test_foundry*.py" -v
-python -m benchmarks.foundry_sparse
+python -m benchmarks.foundry_sparse --sizes 1000 10000 100000
 ```
 
-The [recorded results](benchmarks/foundry_results.json) cover synthetic keyword queries. Full server performance depends on the vector store, model and refresh schedule.
-
-## Independent evaluation
-
-Use a locally downloaded BEIR-format dataset such as SciFact:
+For external dataset experiments, obtain the dataset and install the neural dependencies listed in the [external validation workflow](.github/workflows/foundry-external.yml).
 
 ```bash
-python -m benchmarks.foundry_beir /path/to/scifact -k 10
+python -m benchmarks.foundry_beir_hybrid /path/to/scifact --output scifact-hybrid.json
 ```
 
-The adapter reports BM25 recall, MRR, nDCG and input fingerprints. The [external validation workflow](.github/workflows/foundry-external.yml) also compares MiniLM, equal-weight and adaptive hybrid retrieval on SciFact and measures keyword search at up to 100,000 synthetic chunks. The [completed SciFact test run](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49538410318) recorded Recall@10 of **83.77%** for equal-weight hybrid, compared with 78.16% for BM25, 78.33% for MiniLM and 80.21% for adaptive hybrid. Equal-weight fusion led all three metrics at k=3, 5 and 10. The 100,000-chunk keyword benchmark also passed ranking-parity checks. See [recorded results, methodology and limitations](docs/foundry-external-validation.md#recorded-scifact-test-results-2026-12-15).
+The reports capture dataset fingerprints, model revision, per-query rankings and aggregate metrics. The [evaluation guide](docs/foundry-evaluation.md) and [external report](docs/foundry-external-validation.md) describe methodology and trade-offs.
 
-## Limitations
+## Limitations and next steps
 
-- Demo neural results are based on only 24 questions and 18 passages.
-- Verbatim evidence checks do not guarantee answer relevance or completeness.
-- Incremental snapshots still require fetching the current corpus rows.
-- Semantic caching is intended for trusted single-tenant use and is disabled by default.
-- Production-scale deployment, answer-level evaluation and replication on additional independent datasets remain open.
+- Verbatim source matching does not establish generated-answer faithfulness.
+- Incremental indexing still reads current corpus rows; the cache is intended for trusted single-tenant use and defaults to off.
+- Independent replication on more datasets, end-to-end latency measurement and production deployment remain open.
 
-## Full RAG service and provenance
+## License and provenance
 
-The server, indexer, database integrations, chat UI and original demo corpus come from Serviette. Read the [preserved service guide](SERVIETTE.md) for configuration and architecture. Its published package links point to upstream releases. To use these changes with the full service, install this checkout with `python -m pip install -e ".[dev,local]"`. The existing `serviette` command and imports remain compatible. The default chat title is RAG_Foundry and can be overridden with `frontend.title`.
+MIT-licensed derivative of Pathway Serviette, with Foundry-specific engineering extensions developed with AI assistance. See [ATTRIBUTION.md](ATTRIBUTION.md) for source boundaries and [LICENSE](LICENSE) for the preserved copyright notice.
 
-The Foundry extensions were developed with AI assistance. See the [MIT licence and copyright notice](LICENSE) and [base revision](https://github.com/pushkkal0201-bit/RAG_Foundry/tree/d74d892d7e8a5a672fefe3d916355f04e0742de8).
+---
+
+<div align="center">
+
+**RAG_Foundry** · Maintained by [Pushkkal Gupta](https://github.com/pushkkal0201-bit)
+
+[Report an issue](https://github.com/pushkkal0201-bit/RAG_Foundry/issues) · [Contributing](CONTRIBUTING.md) · [Engineering guide](docs/foundry-guide.md)
+
+</div>
