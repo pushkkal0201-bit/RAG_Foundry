@@ -5,10 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "serviette"
 version = "0.1.8"
-description = "A no-code RAG server that keeps answers in sync with your documents. Works with 8 vector databases. Built on Pathway."
+description = "RAG_Foundry: explainable sparse and hybrid retrieval, incremental indexing and reproducible evaluation, built on Serviette."
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "serviette contributors" }]
+maintainers = [{ name = "Pushkkal Gupta" }]
 keywords = [
     "rag",
     "retrieval-augmented-generation",
@@ -150,8 +151,11 @@ rag-foundry = "serviette.foundry:main"
 serviette = "serviette.cli:main"
 
 [project.urls]
-Homepage = "https://pathway.com"
-Documentation = "https://github.com/pathwaycom/serviette"
+Homepage = "https://github.com/pushkkal0201-bit/RAG_Foundry"
+Documentation = "https://github.com/pushkkal0201-bit/RAG_Foundry/blob/main/docs/foundry-guide.md"
+Repository = "https://github.com/pushkkal0201-bit/RAG_Foundry"
+Issues = "https://github.com/pushkkal0201-bit/RAG_Foundry/issues"
+Upstream = "https://github.com/pathwaycom/serviette"
 
 [tool.setuptools.packages.find]
 include = ["serviette*"]
