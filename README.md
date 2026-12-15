@@ -138,7 +138,7 @@ Use a locally downloaded BEIR-format dataset such as SciFact:
 python -m benchmarks.foundry_beir /path/to/scifact -k 10
 ```
 
-The adapter reports BM25 recall, MRR, nDCG and input fingerprints. External dataset results have not yet been recorded. See [external validation and snapshot churn](docs/foundry-external-validation.md).
+The adapter reports BM25 recall, MRR, nDCG and input fingerprints. The [external validation workflow](.github/workflows/foundry-external.yml) also compares MiniLM, equal-weight and adaptive hybrid retrieval on SciFact and measures keyword search at up to 100,000 synthetic chunks. Results are uploaded as workflow artifacts; no scores are claimed without a completed run. See [external validation and snapshot churn](docs/foundry-external-validation.md).
 
 ## Limitations
 
