@@ -1,6 +1,8 @@
 """Run from the repository root with python -m benchmarks.foundry_sparse."""
 
+import argparse
 import json
+import math
 import platform
 import random
 import statistics
@@ -18,6 +20,8 @@ def measure(index, query):
 
 
 def run(n):
+    if n < 1:
+        raise ValueError("Corpus size must be positive")
     rng = random.Random(2026)
     vocab = [f"term{i}" for i in range(1000)]
     hits = [
@@ -52,11 +56,23 @@ def run(n):
             if answers[0] != answers[1]:
                 raise RuntimeError(f"Ranking mismatch for {query}")
         a, b = map(statistics.median, times)
+        def percentile(samples, p):
+            return round(sorted(samples)[math.ceil(p * len(samples)) - 1], 6)
         report[group] = {"scan_ms": round(a, 6), "inverted_ms": round(b, 6),
-                         "speedup": round(a / b, 2)}
+                         "speedup": round(a / b, 2), "samples": len(times[0]),
+                         "scan_p95_ms": percentile(times[0], .95),
+                         "inverted_p95_ms": percentile(times[1], .95),
+                         "scan_p99_ms": percentile(times[0], .99),
+                         "inverted_p99_ms": percentile(times[1], .99)}
     return report
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sizes", type=int, nargs="+", default=[1000, 10000])
+    args = parser.parse_args()
+    if min(args.sizes) < 1:
+        parser.error("sizes must be positive")
     print(json.dumps({"python": platform.python_version(), "machine": platform.machine(),
-                      "runs": [run(n) for n in (1000, 10000)]}, indent=2))
+                      "platform": platform.platform(), "seed": 2026,
+                      "runs": [run(n) for n in args.sizes]}, indent=2))
