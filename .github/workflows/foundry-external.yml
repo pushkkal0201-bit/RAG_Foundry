@@ -1,0 +1,61 @@
+name: Foundry external and scale validation
+on:
+  pull_request:
+    paths:
+      - 'benchmarks/foundry_*.py'
+      - 'serviette/server/**'
+      - 'tests/test_foundry*.py'
+      - '.github/workflows/foundry-external.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      HF_HUB_DISABLE_XET: "1"
+      OPENBLAS_NUM_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install typing_extensions fastapi 'pydantic>=2' httpx pyyaml duckdb numpy onnxruntime huggingface_hub tokenizers
+      - name: Download official BEIR SciFact archive and verify published checksum
+        run: |
+          curl --fail --location --retry 3 --max-time 180 --output scifact.zip https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip
+          echo '5f7d1de60b170fc8027bb7898e2efca1  scifact.zip' | md5sum --check
+          unzip -q scifact.zip -d /tmp/beir
+      - name: Evaluate BM25
+        run: python -m benchmarks.foundry_beir /tmp/beir/scifact -k 10 > scifact-bm25.json
+      - name: Evaluate dense and hybrid retrieval
+        run: python -m benchmarks.foundry_beir_hybrid /tmp/beir/scifact --output scifact-hybrid.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scifact-retrieval-results
+          path: |
+            scifact-bm25.json
+            scifact-hybrid.json
+          if-no-files-found: error
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Measure scan and inverted index with ranking parity
+        run: python -m benchmarks.foundry_sparse --sizes 1000 10000 100000 > scale-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sparse-scale-results
+          path: scale-results.json
+          if-no-files-found: error
