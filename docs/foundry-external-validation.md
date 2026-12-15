@@ -55,3 +55,26 @@ The external workflow runs on relevant pull requests and can be dispatched
 manually. Do not select a fusion policy on the test set and report that same
 set as independent validation of a tuned policy. Answer-level faithfulness,
 multi-tenant isolation and production deployment remain separate work.
+
+## Recorded SciFact test results (2026-12-15)
+
+Source: [successful GitHub Actions evaluation job](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49538410318/job/152520790166), evaluated commit `bcd778e475afb840985b520ce82b2963bca86a6b`, model revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`. The table is transcribed from the job's printed JSON (rounded to four decimals).
+
+| Cutoff | Method | Recall | MRR | nDCG |
+| --- | --- | ---: | ---: | ---: |
+| 3 | BM25 | 0.6807 | 0.6167 | 0.6260 |
+| 3 | MiniLM | 0.6603 | 0.5833 | 0.5967 |
+| 3 | Equal-weight hybrid | 0.7119 | 0.6250 | 0.6437 |
+| 3 | Adaptive hybrid | 0.6727 | 0.6078 | 0.6179 |
+| 5 | BM25 | 0.7209 | 0.6257 | 0.6427 |
+| 5 | MiniLM | 0.7379 | 0.5997 | 0.6293 |
+| 5 | Equal-weight hybrid | 0.7596 | 0.6444 | 0.6699 |
+| 5 | Adaptive hybrid | 0.7338 | 0.6330 | 0.6512 |
+| 10 | BM25 | 0.7816 | 0.6340 | 0.6646 |
+| 10 | MiniLM | 0.7833 | 0.6047 | 0.6451 |
+| 10 | Equal-weight hybrid | 0.8377 | 0.6454 | 0.6905 |
+| 10 | Adaptive hybrid | 0.8021 | 0.6387 | 0.6751 |
+
+Equal-weight fusion leads all three metrics at all three cutoffs. At k=10, recall improves by 5.61 percentage points over BM25, and 5.43 points over MiniLM. Adaptive weighting does not outperform equal weighting on this independent test set. Retain the equal-weight default when hybrid search is enabled; do not tune weights on these test judgments. This is one dataset and one encoder, not a universal superiority claim.
+
+The [scale job](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49538410318/job/152520789472) also completed successfully, enforcing ranking parity at 1,000, 10,000 and 100,000 synthetic chunks. Its numerical timing results are in the [scale artifact](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49538410318/artifacts/16879316089); the job log does not print them. The [SciFact artifact](https://github.com/pushkkal0201-bit/RAG_Foundry/actions/runs/49538410318/artifacts/16880180740) contains detailed rankings and fingerprints. Artifacts are subject to GitHub retention; this table preserves the observed aggregate scores.
